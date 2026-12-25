@@ -246,6 +246,13 @@ public sealed class ConfigWindow : Window
             if (ImGui.Button("Cancel", new Vector2(-1, 0)))
                 localServer.CancelDownload();
         }
+        else if (!string.IsNullOrEmpty(localServer.DownloadLabel) && localServer.DownloadLabel.Contains("failed", StringComparison.OrdinalIgnoreCase))
+        {
+            ImGui.Spacing();
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), localServer.DownloadLabel);
+            ImGui.PopTextWrapPos();
+        }
 
         ImGui.Spacing();
 

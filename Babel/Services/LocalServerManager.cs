@@ -81,7 +81,7 @@ public sealed class LocalServerManager : IDisposable
 
         try
         {
-            using var resp = await http.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest", ct);
+            using var resp = await http.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", ct);
             resp.EnsureSuccessStatusCode();
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
@@ -89,8 +89,11 @@ public sealed class LocalServerManager : IDisposable
             string? assetUrl = null;
             string? assetName = null;
 
-            if (doc.RootElement.TryGetProperty("assets", out var assets))
+            foreach (var release in doc.RootElement.EnumerateArray())
             {
+                if (!release.TryGetProperty("assets", out var assets))
+                    continue;
+
                 foreach (var asset in assets.EnumerateArray())
                 {
                     var name = asset.GetProperty("name").GetString() ?? string.Empty;
@@ -101,10 +104,13 @@ public sealed class LocalServerManager : IDisposable
                         break;
                     }
                 }
+
+                if (!string.IsNullOrEmpty(assetUrl))
+                    break;
             }
 
             if (string.IsNullOrEmpty(assetUrl) || string.IsNullOrEmpty(assetName))
-                throw new InvalidOperationException("Could not find Windows Vulkan zip in latest llama.cpp release.");
+                throw new InvalidOperationException("Could not find Windows Vulkan zip in recent llama.cpp releases.");
 
             var zipPath = Path.Combine(baseDir, assetName);
             await DownloadFileWithProgressAsync(assetUrl, zipPath, $"Downloading {assetName}", ct);
