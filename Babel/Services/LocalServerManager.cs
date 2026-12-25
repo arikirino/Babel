@@ -30,6 +30,7 @@ public sealed class LocalServerManager : IDisposable
 
     public LocalServerState State { get; private set; } = LocalServerState.Stopped;
     public string StatusMessage { get; private set; } = "Stopped";
+    public string LoadedModelPath { get; private set; } = string.Empty;
     public bool IsDownloading { get; private set; }
     public float DownloadProgress { get; private set; }
     public string DownloadLabel { get; private set; } = string.Empty;
@@ -215,6 +216,13 @@ public sealed class LocalServerManager : IDisposable
         try { downloadCts?.Cancel(); } catch { }
     }
 
+    public async Task<bool> RestartAsync()
+    {
+        Stop();
+        await Task.Delay(250);
+        return await StartAsync();
+    }
+
     public async Task<bool> StartAsync()
     {
         if (State == LocalServerState.Running || State == LocalServerState.Starting)
@@ -293,8 +301,9 @@ public sealed class LocalServerManager : IDisposable
                     if (r.IsSuccessStatusCode)
                     {
                         State = LocalServerState.Running;
+                        LoadedModelPath = modelPath;
                         StatusMessage = $"Running on :{config.LocalPort} ({Path.GetFileName(modelPath)})";
-                        log.Info($"Local llama-server ready on port {config.LocalPort}.");
+                        log.Info($"Local llama-server ready on port {config.LocalPort} with {Path.GetFileName(modelPath)}.");
                         return true;
                     }
                 }
@@ -325,6 +334,7 @@ public sealed class LocalServerManager : IDisposable
     {
         StopProcessOnly();
         KillOrphanedRuntimeProcesses();
+        LoadedModelPath = string.Empty;
         State = LocalServerState.Stopped;
         StatusMessage = "Stopped";
     }

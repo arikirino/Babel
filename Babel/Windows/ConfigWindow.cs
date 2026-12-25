@@ -157,6 +157,7 @@ public sealed class ConfigWindow : Window
         {
             config.BackendMode = (BackendMode)mode;
             config.Save();
+            translator.ClearCache();
         }
 
         ImGui.Spacing();
@@ -196,8 +197,21 @@ public sealed class ConfigWindow : Window
                     var installedTag = localServer.HasPresetModel(preset) ? " [Downloaded]" : string.Empty;
                     if (ImGui.Selectable($"{preset.Label}  ({preset.VramLabel}){installedTag}", selected))
                     {
-                        config.SelectedLocalPresetId = preset.Id;
-                        config.Save();
+                        if (config.SelectedLocalPresetId != preset.Id)
+                        {
+                            config.SelectedLocalPresetId = preset.Id;
+                            config.CustomGgufPath = string.Empty;
+                            config.Save();
+                            translator.ClearCache();
+
+                            if (localServer.State == LocalServerState.Running)
+                            {
+                                if (localServer.HasPresetModel(preset))
+                                    _ = localServer.RestartAsync();
+                                else
+                                    localServer.Stop();
+                            }
+                        }
                     }
 
                     if (selected)
@@ -276,18 +290,29 @@ public sealed class ConfigWindow : Window
 
         var isRunning = localServer.State == LocalServerState.Running;
         var isStarting = localServer.State == LocalServerState.Starting;
+        var activeModelPath = localServer.GetActiveModelPath();
+        var modelMismatch = isRunning && !string.Equals(localServer.LoadedModelPath, activeModelPath, StringComparison.OrdinalIgnoreCase);
 
         using (ImRaii.Disabled(isStarting || localServer.IsDownloading || !localServer.HasRuntime || !localServer.HasActiveModel()))
         {
             if (isRunning)
             {
-                if (ImGui.Button("Stop Server", new Vector2(120, 0)))
+                if (ImGui.Button("Stop Server", new Vector2(110, 0)))
                     localServer.Stop();
+                ImGui.SameLine();
+                if (ImGui.Button(modelMismatch ? "Load Selected Model" : "Restart Server", new Vector2(140, 0)))
+                {
+                    translator.ClearCache();
+                    _ = localServer.RestartAsync();
+                }
             }
             else
             {
                 if (ImGui.Button(isStarting ? "Starting..." : "Start Server", new Vector2(120, 0)))
+                {
+                    translator.ClearCache();
                     _ = localServer.StartAsync();
+                }
             }
         }
 
