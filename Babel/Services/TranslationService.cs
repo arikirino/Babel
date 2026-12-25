@@ -14,11 +14,41 @@ public sealed record TranslationResult(string Text, long LatencyMs, bool FromCac
 
 public sealed partial class TranslationService : IDisposable
 {
-    private const string FfxivGlossary =
-        "FFXIV terms: よろしく/よろしくお願いします=Nice to meet you / Let's have a good run; " +
-        "お疲れ様/おつ=Good work / Thanks for the run; 散開=spread; 頭割り=stack; 視線=gaze/look away; " +
-        "誘導=bait; 軽減=mitigation; 蘇生=raise; ワイプ=wipe; リトライ=retry; 飯=food; 薬=pot/tincture; " +
-        "募集=PF; 周回=farm; 初見=first-timer; ムービー=cutscene.";
+    private static readonly (string Term, string Meaning)[] FfxivGlossaryTerms =
+    [
+        ("よろしくお願いします", "Nice to meet you / Let's have a good run"),
+        ("よろしく", "Nice to meet you / Let's have a good run"),
+        ("お疲れ様", "Good work / Thanks for the run"),
+        ("おつ", "Good work / Thanks for the run"),
+        ("散開", "spread"),
+        ("頭割り", "stack"),
+        ("視線", "gaze / look away"),
+        ("誘導", "bait"),
+        ("軽減", "mitigation"),
+        ("蘇生", "raise"),
+        ("ワイプ", "wipe"),
+        ("リトライ", "retry"),
+        ("募集", "PF"),
+        ("周回", "farm"),
+        ("初見", "first-timer"),
+        ("ムービー", "cutscene"),
+    ];
+
+    private static string BuildMatchingGlossaryHint(string text)
+    {
+        List<string>? matched = null;
+        foreach (var (term, meaning) in FfxivGlossaryTerms)
+        {
+            if (text.Contains(term, StringComparison.Ordinal))
+            {
+                matched ??= [];
+                matched.Add($"{term}={meaning}");
+            }
+        }
+        return matched is { Count: > 0 }
+            ? "Glossary: " + string.Join("; ", matched) + "."
+            : string.Empty;
+    }
 
     private readonly Configuration config;
     private readonly LocalServerManager localServer;
@@ -196,11 +226,14 @@ public sealed partial class TranslationService : IDisposable
             ];
         }
 
+        var glossaryHint = config.IncludeFfxivGlossary ? BuildMatchingGlossaryHint(text) : string.Empty;
+
         if (isHyMt)
         {
-            // HY-MT1.5 performs best with its direct translation prompt format
-            var userPrompt = config.IncludeFfxivGlossary
-                ? $"{FfxivGlossary}\n\nTranslate the following segment into {target}, without additional explanation.\n\n{text}"
+            // HY-MT1.5 performs best with its direct translation prompt format.
+            // Only include glossary hints when matching JP terms actually appear in the text.
+            var userPrompt = !string.IsNullOrEmpty(glossaryHint)
+                ? $"{glossaryHint}\n\nTranslate the following segment into {target}, without additional explanation.\n\n{text}"
                 : $"Translate the following segment into {target}, without additional explanation.\n\n{text}";
 
             return [new { role = "user", content = userPrompt }];
@@ -209,8 +242,8 @@ public sealed partial class TranslationService : IDisposable
         var sys = $"You are a concise Final Fantasy XIV chat translator. Auto-detect the language of the message. " +
                   $"If the message is already in {target}, reply with ONLY the exact token [SAME]. " +
                   $"Otherwise, translate it into natural {target} and output ONLY the translation—no notes, quotes, or explanations.";
-        if (config.IncludeFfxivGlossary)
-            sys += " " + FfxivGlossary;
+        if (!string.IsNullOrEmpty(glossaryHint))
+            sys += " " + glossaryHint;
 
         return
         [

@@ -274,6 +274,15 @@ public sealed class ChatMonitor : IDisposable
         if (text.Length < 2)
             return false;
 
+        // Skip URLs (e.g. https://..., http://..., www....)
+        var trimmed = text.Trim();
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         // Any non-ASCII script (JP, ZH, KO, RU, TH, accented EU, etc.) always translates
         if (ContainsNonAscii(text))
             return true;

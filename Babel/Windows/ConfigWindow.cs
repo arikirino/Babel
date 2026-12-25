@@ -41,7 +41,7 @@ public sealed class ConfigWindow : Window
         ChatMonitor chatMonitor,
         LogWindow logWindow,
         LiveChatWindow liveChatWindow)
-        : base("Babel###BabelConfigWindow")
+        : base($"Babel v{typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "0.3.4"}###BabelConfigWindow")
     {
         this.config = config;
         this.localServer = localServer;
