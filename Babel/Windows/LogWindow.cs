@@ -1,5 +1,6 @@
 using System.Numerics;
 using Babel.Models;
+using Babel.Services;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -9,16 +10,20 @@ namespace Babel.Windows;
 public sealed class LogWindow : Window
 {
     private readonly Configuration config;
+    private readonly TranslationService translator;
     private readonly Action openConfig;
+    private readonly Action openLiveChat;
     private readonly object entriesLock = new();
     private readonly List<TranslationEntry> entries = [];
     private bool scrollToBottom;
 
-    public LogWindow(Configuration config, Action openConfig)
+    public LogWindow(Configuration config, TranslationService translator, Action openConfig, Action openLiveChat)
         : base("Babel###BabelLogWindow")
     {
         this.config = config;
+        this.translator = translator;
         this.openConfig = openConfig;
+        this.openLiveChat = openLiveChat;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -74,10 +79,19 @@ public sealed class LogWindow : Window
                 Clear();
 
             ImGui.SameLine();
+            if (ImGui.SmallButton("Live Chat"))
+                openLiveChat();
+
+            ImGui.SameLine();
             if (ImGui.SmallButton("Settings"))
                 openConfig();
 
+            DrawProgressBarIfBusy(translator);
             ImGui.Separator();
+        }
+        else
+        {
+            DrawProgressBarIfBusy(translator);
         }
 
         List<TranslationEntry> snapshot;
@@ -107,6 +121,23 @@ public sealed class LogWindow : Window
                 }
             }
         }
+    }
+
+    public static void DrawProgressBarIfBusy(TranslationService translator)
+    {
+        var (count, label, elapsed) = translator.GetCurrentJobInfo();
+        if (count <= 0)
+            return;
+
+        // Smooth animated indeterminate progress bar
+        var t = (float)(ImGui.GetTime() * 0.65 % 2.0);
+        var frac = t <= 1.0f ? t : 2.0f - t;
+        var overlay = count > 1
+            ? $"Translating ({count} queued, {elapsed:0.0}s): {label}"
+            : $"Translating ({elapsed:0.0}s): {label}";
+
+        using var barColor = ImRaii.PushColor(ImGuiCol.PlotHistogram, new Vector4(0.42f, 0.62f, 0.90f, 0.85f));
+        ImGui.ProgressBar(frac, new Vector2(-1, 16), overlay);
     }
 
     public static void DrawEntry(TranslationEntry entry, int id, Configuration cfg, bool interactive = true)

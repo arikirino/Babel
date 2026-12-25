@@ -15,6 +15,7 @@ public sealed class ConfigWindow : Window
     private readonly TranslationService translator;
     private readonly ChatMonitor chatMonitor;
     private readonly LogWindow logWindow;
+    private readonly LiveChatWindow liveChatWindow;
 
     private string testInput = "よろしくお願いします！基本散開で大丈夫ですか？";
     private string testOutput = string.Empty;
@@ -38,7 +39,8 @@ public sealed class ConfigWindow : Window
         LocalServerManager localServer,
         TranslationService translator,
         ChatMonitor chatMonitor,
-        LogWindow logWindow)
+        LogWindow logWindow,
+        LiveChatWindow liveChatWindow)
         : base("Babel###BabelConfigWindow")
     {
         this.config = config;
@@ -46,6 +48,7 @@ public sealed class ConfigWindow : Window
         this.translator = translator;
         this.chatMonitor = chatMonitor;
         this.logWindow = logWindow;
+        this.liveChatWindow = liveChatWindow;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -59,6 +62,7 @@ public sealed class ConfigWindow : Window
     public override void Draw()
     {
         DrawHeaderBar();
+        LogWindow.DrawProgressBarIfBusy(translator);
         ImGui.Separator();
 
         using var tabBar = ImRaii.TabBar("##BabelTabs");
@@ -97,12 +101,16 @@ public sealed class ConfigWindow : Window
         var (statusColor, statusText) = GetBackendStatus();
         ImGui.TextColored(statusColor, $"● {statusText}");
 
-        var openBtnWidth = 110f;
+        var btnWidth = 90f;
+        var totalWidth = btnWidth * 2 + 6f;
         var avail = ImGui.GetContentRegionAvail().X;
-        if (avail > openBtnWidth + 8)
+        if (avail > totalWidth + 8)
         {
-            ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - openBtnWidth);
-            if (ImGui.Button("Log Window", new Vector2(openBtnWidth, 0)))
+            ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - totalWidth);
+            if (ImGui.Button("Live Chat", new Vector2(btnWidth, 0)))
+                liveChatWindow.Toggle();
+            ImGui.SameLine(0, 6);
+            if (ImGui.Button("Log Window", new Vector2(btnWidth, 0)))
                 logWindow.Toggle();
         }
     }
@@ -422,7 +430,7 @@ public sealed class ConfigWindow : Window
                 var inputCopy = testInput;
                 _ = Task.Run(async () =>
                 {
-                    var res = await translator.TranslateAsync(inputCopy);
+                    var res = await translator.TranslateAsync(inputCopy, "Test translation");
                     if (!string.IsNullOrEmpty(res.Error))
                     {
                         testOutput = string.Empty;

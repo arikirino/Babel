@@ -19,6 +19,8 @@ public sealed class ChatMonitor : IDisposable
     private readonly IPluginLog log;
     private readonly TranslationService translator;
     private readonly Action<TranslationEntry> onTranslated;
+    private readonly Action<ChatFeedEntry> onChatFeed;
+    private long nextFeedId;
 
     public ChatMonitor(
         Configuration config,
@@ -26,7 +28,8 @@ public sealed class ChatMonitor : IDisposable
         IFramework framework,
         IPluginLog log,
         TranslationService translator,
-        Action<TranslationEntry> onTranslated)
+        Action<TranslationEntry> onTranslated,
+        Action<ChatFeedEntry> onChatFeed)
     {
         this.config = config;
         this.chatGui = chatGui;
@@ -34,56 +37,89 @@ public sealed class ChatMonitor : IDisposable
         this.log = log;
         this.translator = translator;
         this.onTranslated = onTranslated;
+        this.onChatFeed = onChatFeed;
 
         chatGui.ChatMessage += OnChatMessage;
     }
 
     private void OnChatMessage(IHandleableChatMessage chatMessage)
     {
-        if (!config.Enabled)
-            return;
-
         var type = chatMessage.LogKind;
 
-        // Hard guard: never translate Echo or system/battle/NPC channels
-        if (!AllowedPlayerChannels.Contains(type) || !config.EnabledChannels.Contains(type))
-            return;
-
-        if (!config.OutputToEcho && !config.OutputToWindow)
+        // Hard guard: never capture Echo or system/battle/NPC channels
+        if (!AllowedPlayerChannels.Contains(type))
             return;
 
         var rawText = CleanChatText(chatMessage.Message.TextValue);
         if (string.IsNullOrWhiteSpace(rawText))
             return;
 
-        if (!ShouldTranslate(rawText))
-            return;
-
         var (senderName, senderWorld) = ExtractSender(chatMessage.Sender);
         var channelTag = ModelPresets.GetShortTag(type);
 
+        var feedEntry = new ChatFeedEntry
+        {
+            Id = Interlocked.Increment(ref nextFeedId),
+            Timestamp = DateTime.Now,
+            ChannelType = type,
+            ChannelTag = channelTag,
+            SenderName = senderName,
+            SenderWorld = senderWorld,
+            OriginalText = rawText,
+        };
+
+        // Always record player messages into Live Chat so user can manually translate any line
+        onChatFeed(feedEntry);
+
+        if (!config.Enabled || !config.EnabledChannels.Contains(type))
+            return;
+
+        if (!config.OutputToEcho && !config.OutputToWindow)
+            return;
+
+        if (!ShouldTranslate(rawText))
+            return;
+
+        TranslateFeedEntry(feedEntry, config.OutputToEcho);
+    }
+
+    public void TranslateFeedEntry(ChatFeedEntry feedEntry, bool printToEcho)
+    {
+        if (feedEntry.IsTranslating)
+            return;
+
+        feedEntry.IsTranslating = true;
+        feedEntry.Error = null;
+
+        var snippet = feedEntry.OriginalText.Length <= 28
+            ? feedEntry.OriginalText
+            : feedEntry.OriginalText[..28] + "...";
+        var label = $"{feedEntry.SenderName}: {snippet}";
+
         _ = Task.Run(async () =>
         {
-            var result = await translator.TranslateAsync(rawText);
-            var entry = new TranslationEntry
+            try
             {
-                Timestamp = DateTime.Now,
-                ChannelType = type,
-                ChannelTag = channelTag,
-                SenderName = senderName,
-                SenderWorld = senderWorld,
-                OriginalText = rawText,
-                TranslatedText = result.Text,
-                LatencyMs = result.LatencyMs,
-                FromCache = result.FromCache,
-                Error = result.Error,
-            };
+                var result = await translator.TranslateAsync(feedEntry.OriginalText, label);
+                feedEntry.TranslatedText = result.Text;
+                feedEntry.LatencyMs = result.LatencyMs;
+                feedEntry.FromCache = result.FromCache;
+                feedEntry.Error = result.Error;
+                feedEntry.IsTranslating = false;
 
-            onTranslated(entry);
+                var entry = feedEntry.ToTranslationEntry();
+                onTranslated(entry);
 
-            if (config.OutputToEcho && string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(result.Text))
+                if (printToEcho && string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(result.Text))
+                {
+                    await framework.RunOnFrameworkThread(() => PrintEcho(entry));
+                }
+            }
+            catch (Exception ex)
             {
-                await framework.RunOnFrameworkThread(() => PrintEcho(entry));
+                feedEntry.Error = ex.Message;
+                feedEntry.IsTranslating = false;
+                log.Warning(ex, "Unexpected error while translating chat entry.");
             }
         });
     }

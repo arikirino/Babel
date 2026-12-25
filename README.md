@@ -10,8 +10,9 @@ Minimal FFXIV Dalamud plugin for real-time chat translation using a small local 
 
 ## Commands
 - `/babel` — Open settings
-- `/babel log` — Toggle the translation window
-- `/babel on` / `/babel off` — Enable or pause translation
+- `/babel chat` — Toggle the Live Chat window (all player chat with manual translate buttons)
+- `/babel log` — Toggle the translations log window
+- `/babel on` / `/babel off` — Enable or pause auto-translation
 
 ## Building
 Requires [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Dalamud API 15.

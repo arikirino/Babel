@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly TranslationService translator;
     private readonly ChatMonitor chatMonitor;
     private readonly LogWindow logWindow;
+    private readonly LiveChatWindow liveChatWindow;
     private readonly ConfigWindow configWindow;
 
     public Plugin(
@@ -38,22 +39,28 @@ public sealed class Plugin : IDalamudPlugin
         localServer = new LocalServerManager(config, pluginLog, pluginInterface.GetPluginConfigDirectory());
         translator = new TranslationService(config, localServer, pluginLog);
 
-        logWindow = new LogWindow(config, () => configWindow!.IsOpen = true);
-        chatMonitor = new ChatMonitor(config, chatGui, framework, pluginLog, translator, entry =>
-        {
-            logWindow.AddEntry(entry);
-        });
-        configWindow = new ConfigWindow(config, localServer, translator, chatMonitor, logWindow);
+        logWindow = new LogWindow(config, translator, () => configWindow!.IsOpen = true, () => liveChatWindow!.IsOpen = true);
+        liveChatWindow = new LiveChatWindow(config, translator, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
+        chatMonitor = new ChatMonitor(
+            config,
+            chatGui,
+            framework,
+            pluginLog,
+            translator,
+            entry => logWindow.AddEntry(entry),
+            feed => liveChatWindow.AddEntry(feed));
+        configWindow = new ConfigWindow(config, localServer, translator, chatMonitor, logWindow, liveChatWindow);
 
         windowSystem.AddWindow(configWindow);
         windowSystem.AddWindow(logWindow);
+        windowSystem.AddWindow(liveChatWindow);
 
         if (config.OutputToWindow)
             logWindow.IsOpen = true;
 
         commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Babel settings. Subcommands: /babel log, /babel on, /babel off",
+            HelpMessage = "Open Babel settings. Subcommands: /babel chat, /babel log, /babel on, /babel off",
         });
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -66,6 +73,10 @@ public sealed class Plugin : IDalamudPlugin
         var arg = args.Trim().ToLowerInvariant();
         switch (arg)
         {
+            case "chat":
+            case "live":
+                liveChatWindow.Toggle();
+                break;
             case "log":
             case "window":
                 logWindow.Toggle();

@@ -26,8 +26,23 @@ public sealed partial class TranslationService : IDisposable
     private readonly HttpClient http;
     private readonly SemaphoreSlim gate;
     private readonly ConcurrentDictionary<string, string> cache = new(StringComparer.Ordinal);
+    private readonly object jobsLock = new();
+    private readonly List<(long Id, string Label, DateTime StartedAt)> activeJobs = [];
+    private long nextJobId;
 
     public int CacheCount => cache.Count;
+    public int ActiveJobCount { get { lock (jobsLock) return activeJobs.Count; } }
+
+    public (int Count, string CurrentLabel, double ElapsedSec) GetCurrentJobInfo()
+    {
+        lock (jobsLock)
+        {
+            if (activeJobs.Count == 0)
+                return (0, string.Empty, 0);
+            var first = activeJobs[0];
+            return (activeJobs.Count, first.Label, (DateTime.UtcNow - first.StartedAt).TotalSeconds);
+        }
+    }
 
     public TranslationService(Configuration config, LocalServerManager localServer, IPluginLog log)
     {
@@ -40,7 +55,7 @@ public sealed partial class TranslationService : IDisposable
 
     public void ClearCache() => cache.Clear();
 
-    public async Task<TranslationResult> TranslateAsync(string sourceText, CancellationToken ct = default)
+    public async Task<TranslationResult> TranslateAsync(string sourceText, string? jobLabel = null, CancellationToken ct = default)
     {
         var trimmed = sourceText.Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -49,6 +64,14 @@ public sealed partial class TranslationService : IDisposable
         var cacheKey = $"{config.TargetLanguage}|{trimmed}";
         if (config.EnablePhraseCache && cache.TryGetValue(cacheKey, out var cached))
             return new TranslationResult(cached, 0, true);
+
+        var jobId = Interlocked.Increment(ref nextJobId);
+        var displayLabel = string.IsNullOrWhiteSpace(jobLabel)
+            ? Truncate(trimmed, 36)
+            : jobLabel;
+
+        lock (jobsLock)
+            activeJobs.Add((jobId, displayLabel, DateTime.UtcNow));
 
         await gate.WaitAsync(ct);
         var sw = Stopwatch.StartNew();
@@ -131,6 +154,8 @@ public sealed partial class TranslationService : IDisposable
         {
             sw.Stop();
             gate.Release();
+            lock (jobsLock)
+                activeJobs.RemoveAll(j => j.Id == jobId);
         }
     }
 
