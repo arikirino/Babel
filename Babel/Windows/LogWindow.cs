@@ -11,17 +11,19 @@ public sealed class LogWindow : Window
 {
     private readonly Configuration config;
     private readonly TranslationService translator;
+    private readonly LocalServerManager localServer;
     private readonly Action openConfig;
     private readonly Action openLiveChat;
     private readonly object entriesLock = new();
     private readonly List<TranslationEntry> entries = [];
     private bool scrollToBottom;
 
-    public LogWindow(Configuration config, TranslationService translator, Action openConfig, Action openLiveChat)
+    public LogWindow(Configuration config, TranslationService translator, LocalServerManager localServer, Action openConfig, Action openLiveChat)
         : base("Babel###BabelLogWindow")
     {
         this.config = config;
         this.translator = translator;
+        this.localServer = localServer;
         this.openConfig = openConfig;
         this.openLiveChat = openLiveChat;
 
@@ -86,6 +88,16 @@ public sealed class LogWindow : Window
             if (ImGui.SmallButton("Settings"))
                 openConfig();
 
+            if (config.BackendMode == BackendMode.ManagedLocal && (localServer.State == LocalServerState.Running || localServer.State == LocalServerState.Starting))
+            {
+                ImGui.SameLine();
+                using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
+                if (ImGui.SmallButton("Stop AI"))
+                    localServer.Stop();
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Stop local llama-server runtime and free VRAM.");
+            }
+
             DrawProgressBarIfBusy(translator);
             ImGui.Separator();
         }
@@ -98,7 +110,7 @@ public sealed class LogWindow : Window
         lock (entriesLock)
             snapshot = [.. entries];
 
-        using (var child = ImRaii.Child("##BabelLogScroll", Vector2.Zero, false, ImGuiWindowFlags.HorizontalScrollbar))
+        using (var child = ImRaii.Child("##BabelLogScroll", Vector2.Zero, false))
         {
             if (child.Success)
             {
@@ -144,6 +156,8 @@ public sealed class LogWindow : Window
     {
         using var _ = ImRaii.PushId(id);
 
+        var showOriginalLine = cfg.WindowShowOriginal && !cfg.WindowOriginalOnHoverOnly && !string.IsNullOrWhiteSpace(entry.OriginalText);
+
         if (cfg.WindowShowTimestamps)
         {
             ImGui.TextDisabled($"[{entry.Timestamp:HH:mm}]");
@@ -157,45 +171,49 @@ public sealed class LogWindow : Window
         }
 
         ImGui.TextColored(new Vector4(0.92f, 0.92f, 0.95f, 1f), $"{entry.FormatSender(cfg.WindowShowWorld)}:");
+        ImGui.SameLine(0, 5);
 
-        if (cfg.WindowCompactMode)
+        ImGui.PushTextWrapPos(0f);
+        if (showOriginalLine)
         {
-            ImGui.SameLine(0, 5);
-        }
-        else
-        {
-            ImGui.Indent(8f);
-        }
-
-        if (!string.IsNullOrEmpty(entry.Error))
-        {
-            ImGui.PushTextWrapPos(0f);
-            ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), $"Error: {entry.Error}");
-            ImGui.PopTextWrapPos();
-        }
-        else
-        {
-            ImGui.PushTextWrapPos(0f);
-            ImGui.TextUnformatted(entry.TranslatedText);
-            ImGui.PopTextWrapPos();
-
-            if (interactive && cfg.WindowOriginalOnHoverOnly && ImGui.IsItemHovered() && !string.IsNullOrWhiteSpace(entry.OriginalText))
-            {
-                ImGui.SetTooltip(entry.OriginalText);
-            }
-        }
-
-        if (cfg.WindowShowOriginal && !cfg.WindowOriginalOnHoverOnly && !string.IsNullOrWhiteSpace(entry.OriginalText))
-        {
-            ImGui.PushTextWrapPos(0f);
+            // Line 1 (wraps cleanly to window width): original message
             ImGui.TextDisabled(entry.OriginalText);
             ImGui.PopTextWrapPos();
-        }
 
-        if (!cfg.WindowCompactMode)
+            // Line 2 (wraps cleanly to window width): translated message
+            if (!cfg.WindowCompactMode)
+                ImGui.Indent(8f);
+
+            ImGui.PushTextWrapPos(0f);
+            if (!string.IsNullOrEmpty(entry.Error))
+                ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), $"Error: {entry.Error}");
+            else
+                ImGui.TextUnformatted(entry.TranslatedText);
+            ImGui.PopTextWrapPos();
+
+            if (!cfg.WindowCompactMode)
+            {
+                ImGui.Unindent(8f);
+                ImGui.Spacing();
+            }
+        }
+        else
         {
-            ImGui.Unindent(8f);
-            ImGui.Spacing();
+            // Single-block mode (original hidden or hover-only): translated message inline
+            if (!string.IsNullOrEmpty(entry.Error))
+            {
+                ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), $"Error: {entry.Error}");
+            }
+            else
+            {
+                ImGui.TextUnformatted(entry.TranslatedText);
+                if (interactive && cfg.WindowOriginalOnHoverOnly && ImGui.IsItemHovered() && !string.IsNullOrWhiteSpace(entry.OriginalText))
+                    ImGui.SetTooltip(entry.OriginalText);
+            }
+            ImGui.PopTextWrapPos();
+
+            if (!cfg.WindowCompactMode)
+                ImGui.Spacing();
         }
 
         if (interactive && ImGui.BeginPopupContextItem($"entry_ctx_{id}"))

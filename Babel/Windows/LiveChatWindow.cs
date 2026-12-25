@@ -11,6 +11,7 @@ public sealed class LiveChatWindow : Window
 {
     private readonly Configuration config;
     private readonly TranslationService translator;
+    private readonly LocalServerManager localServer;
     private readonly Action<ChatFeedEntry, bool> translateEntry;
     private readonly Action openConfig;
     private readonly object entriesLock = new();
@@ -24,12 +25,14 @@ public sealed class LiveChatWindow : Window
     public LiveChatWindow(
         Configuration config,
         TranslationService translator,
+        LocalServerManager localServer,
         Action<ChatFeedEntry, bool> translateEntry,
         Action openConfig)
         : base("Babel — Live Chat###BabelLiveChatWindow")
     {
         this.config = config;
         this.translator = translator;
+        this.localServer = localServer;
         this.translateEntry = translateEntry;
         this.openConfig = openConfig;
 
@@ -89,6 +92,16 @@ public sealed class LiveChatWindow : Window
         ImGui.SameLine();
         if (ImGui.SmallButton("Settings"))
             openConfig();
+
+        if (config.BackendMode == BackendMode.ManagedLocal && (localServer.State == LocalServerState.Running || localServer.State == LocalServerState.Starting))
+        {
+            ImGui.SameLine();
+            using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
+            if (ImGui.SmallButton("Stop AI"))
+                localServer.Stop();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Stop local llama-server runtime and free VRAM.");
+        }
 
         LogWindow.DrawProgressBarIfBusy(translator);
         ImGui.Separator();

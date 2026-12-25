@@ -324,8 +324,37 @@ public sealed class LocalServerManager : IDisposable
     public void Stop()
     {
         StopProcessOnly();
+        KillOrphanedRuntimeProcesses();
         State = LocalServerState.Stopped;
         StatusMessage = "Stopped";
+    }
+
+    private void KillOrphanedRuntimeProcesses()
+    {
+        try
+        {
+            foreach (var p in Process.GetProcessesByName("llama-server"))
+            {
+                try
+                {
+                    var path = p.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(path) && path.Equals(RuntimeExePath, StringComparison.OrdinalIgnoreCase))
+                        p.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                    // Ignore access denied / already exited
+                }
+                finally
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            // Ignore process enumeration errors
+        }
     }
 
     private void StopProcessOnly()

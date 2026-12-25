@@ -39,8 +39,8 @@ public sealed class Plugin : IDalamudPlugin
         localServer = new LocalServerManager(config, pluginLog, pluginInterface.GetPluginConfigDirectory());
         translator = new TranslationService(config, localServer, pluginLog);
 
-        logWindow = new LogWindow(config, translator, () => configWindow!.IsOpen = true, () => liveChatWindow!.IsOpen = true);
-        liveChatWindow = new LiveChatWindow(config, translator, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
+        logWindow = new LogWindow(config, translator, localServer, () => configWindow!.IsOpen = true, () => liveChatWindow!.IsOpen = true);
+        liveChatWindow = new LiveChatWindow(config, translator, localServer, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
         chatMonitor = new ChatMonitor(
             config,
             chatGui,

@@ -101,6 +101,16 @@ public sealed class ConfigWindow : Window
         var (statusColor, statusText) = GetBackendStatus();
         ImGui.TextColored(statusColor, $"● {statusText}");
 
+        if (config.BackendMode == BackendMode.ManagedLocal && (localServer.State == LocalServerState.Running || localServer.State == LocalServerState.Starting))
+        {
+            ImGui.SameLine(0, 8);
+            using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
+            if (ImGui.SmallButton("Stop Runtime"))
+                localServer.Stop();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Close llama-server.exe and free VRAM immediately.");
+        }
+
         var btnWidth = 90f;
         var totalWidth = btnWidth * 2 + 6f;
         var avail = ImGui.GetContentRegionAvail().X;
