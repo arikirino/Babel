@@ -228,9 +228,9 @@ public sealed class ConfigWindow : Window
         {
             if (table.Success)
             {
-                ImGui.TableSetupColumn("Component", ImGuiTableColumnFlags.WidthFixed, 120);
+                ImGui.TableSetupColumn("Component", ImGuiTableColumnFlags.WidthFixed, 90);
                 ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed, 130);
+                ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed, 175);
 
                 // Runtime row
                 ImGui.TableNextRow();
@@ -264,8 +264,23 @@ public sealed class ConfigWindow : Window
                 ImGui.TableNextColumn();
                 using (ImRaii.Disabled(localServer.IsDownloading))
                 {
-                    if (ImGui.Button(localServer.HasPresetModel(currentPreset) ? "Re-download" : "Download Model", new Vector2(-1, 0)))
-                        _ = localServer.DownloadModelAsync(currentPreset);
+                    var hasSelectedPreset = localServer.HasPresetModel(currentPreset);
+                    if (hasSelectedPreset)
+                    {
+                        if (ImGui.Button("Re-download", new Vector2(105, 0)))
+                            _ = localServer.DownloadModelAsync(currentPreset);
+                        ImGui.SameLine(0, 4);
+                        using var delColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
+                        if (ImGui.Button("Delete", new Vector2(-1, 0)))
+                            localServer.DeleteModelFile(localServer.GetPresetModelPath(currentPreset));
+                        if (ImGui.IsItemHovered())
+                            ImGui.SetTooltip($"Delete {currentPreset.FileName} from disk.");
+                    }
+                    else
+                    {
+                        if (ImGui.Button("Download Model", new Vector2(-1, 0)))
+                            _ = localServer.DownloadModelAsync(currentPreset);
+                    }
                 }
             }
         }
@@ -322,6 +337,43 @@ public sealed class ConfigWindow : Window
         {
             config.AutoStartLocalServer = autoStart;
             config.Save();
+        }
+
+        var downloadedModels = localServer.GetDownloadedModels();
+        var totalGb = downloadedModels.Sum(m => m.SizeBytes) / 1073741824.0;
+        if (ImGui.TreeNode($"Downloaded Models ({downloadedModels.Count} · {totalGb:F2} GB)##DownloadedModels"))
+        {
+            if (downloadedModels.Count == 0)
+            {
+                ImGui.TextDisabled("No GGUF models downloaded.");
+            }
+            else
+            {
+                foreach (var m in downloadedModels)
+                {
+                    using var _ = ImRaii.PushId(m.FileName);
+                    var sizeText = m.SizeBytes >= 1073741824L
+                        ? $"{m.SizeBytes / 1073741824.0:F2} GB"
+                        : $"{m.SizeBytes / 1048576.0:F0} MB";
+
+                    using (ImRaii.Disabled(localServer.IsDownloading))
+                    using (ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f)))
+                    {
+                        if (ImGui.SmallButton("Delete"))
+                            localServer.DeleteModelFile(m.FullPath);
+                    }
+
+                    ImGui.SameLine(0, 8);
+                    ImGui.TextUnformatted(m.FileName);
+                    ImGui.SameLine(0, 8);
+                    ImGui.TextDisabled($"({sizeText})");
+                }
+            }
+
+            if (ImGui.SmallButton("Open Models Folder"))
+                localServer.OpenModelsFolder();
+
+            ImGui.TreePop();
         }
 
         if (ImGui.TreeNode("Advanced Local Settings"))

@@ -68,6 +68,69 @@ public sealed class LocalServerManager : IDisposable
     public bool HasPresetModel(LocalModelPreset preset)
         => File.Exists(Path.Combine(modelsDir, preset.FileName));
 
+    public string GetPresetModelPath(LocalModelPreset preset)
+        => Path.Combine(modelsDir, preset.FileName);
+
+    public IReadOnlyList<(string FileName, string FullPath, long SizeBytes)> GetDownloadedModels()
+    {
+        if (!Directory.Exists(modelsDir))
+            return [];
+
+        return Directory.GetFiles(modelsDir, "*.gguf")
+            .Select(path =>
+            {
+                var info = new FileInfo(path);
+                return (info.Name, info.FullName, info.Length);
+            })
+            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public bool DeleteModelFile(string fullPath)
+    {
+        try
+        {
+            if (string.Equals(LoadedModelPath, fullPath, StringComparison.OrdinalIgnoreCase)
+                && (State == LocalServerState.Running || State == LocalServerState.Starting))
+            {
+                Stop();
+            }
+
+            if (File.Exists(fullPath))
+                File.Delete(fullPath);
+
+            var partPath = fullPath + ".part";
+            if (File.Exists(partPath))
+                File.Delete(partPath);
+
+            StatusMessage = $"Removed {Path.GetFileName(fullPath)}";
+            log.Info($"Deleted model file {fullPath}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, $"Failed to delete model file {fullPath}");
+            StatusMessage = $"Delete failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    public void OpenModelsFolder()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = modelsDir,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Failed to open models folder.");
+        }
+    }
+
     public string GetBaseUrl() => $"http://127.0.0.1:{config.LocalPort}/v1";
 
     public async Task DownloadRuntimeAsync()
