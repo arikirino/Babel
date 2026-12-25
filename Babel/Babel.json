@@ -1,0 +1,17 @@
+{
+  "Author": "ari",
+  "Name": "Babel",
+  "InternalName": "Babel",
+  "Punchline": "Local AI & API chat translator for FFXIV.",
+  "Description": "Translates player chat channels (Say, Party, CWLS, FC, Tells, etc.) using a small local AI model (llama.cpp / Ollama / LM Studio) or your own API key. Outputs to /echo or a minimal translation window.",
+  "ApplicableVersion": "any",
+  "Tags": [
+    "chat",
+    "translate",
+    "translation",
+    "japanese",
+    "local-ai",
+    "utility"
+  ],
+  "IconUrl": ""
+}

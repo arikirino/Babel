@@ -1,0 +1,89 @@
+using Dalamud.Configuration;
+using Dalamud.Game.Text;
+using Dalamud.Plugin;
+using Babel.Models;
+
+namespace Babel;
+
+[Serializable]
+public sealed class Configuration : IPluginConfiguration
+{
+    public int Version { get; set; } = 1;
+
+    // Master switch
+    public bool Enabled { get; set; } = true;
+
+    // Backend selection
+    public BackendMode BackendMode { get; set; } = BackendMode.ManagedLocal;
+
+    // Managed local llama-server settings
+    public string SelectedLocalPresetId { get; set; } = "hymt-q4";
+    public string CustomGgufPath { get; set; } = string.Empty;
+    public int LocalPort { get; set; } = 18421;
+    public int GpuLayers { get; set; } = 99;
+    public int ContextSize { get; set; } = 1024;
+    public bool AutoStartLocalServer { get; set; } = true;
+
+    // External local server (Ollama / LM Studio)
+    public string ExternalBaseUrl { get; set; } = "http://127.0.0.1:11434/v1";
+    public string ExternalModel { get; set; } = "qwen2.5:1.5b";
+
+    // API key backend
+    public string ApiProviderId { get; set; } = "openai";
+    public string ApiBaseUrl { get; set; } = "https://api.openai.com/v1";
+    public string ApiKey { get; set; } = string.Empty;
+    public string ApiModel { get; set; } = "gpt-4o-mini";
+
+    // Translation behavior
+    public string TargetLanguage { get; set; } = "English";
+    public bool OnlyTranslateJapanese { get; set; } = true;
+    public bool SkipAsciiOnly { get; set; } = true;
+    public bool IncludeFfxivGlossary { get; set; } = true;
+    public string CustomPrompt { get; set; } = string.Empty;
+    public bool EnablePhraseCache { get; set; } = true;
+    public int MaxConcurrentRequests { get; set; } = 2;
+
+    // Enabled player chat channels (never system messages)
+    public HashSet<XivChatType> EnabledChannels { get; set; } =
+    [
+        XivChatType.Say,
+        XivChatType.Party,
+        XivChatType.CrossParty,
+        XivChatType.Alliance,
+        XivChatType.FreeCompany,
+        XivChatType.CrossLinkShell1,
+    ];
+
+    // Output: Chat /echo
+    public bool OutputToEcho { get; set; } = true;
+    public string EchoPrefix { get; set; } = "[Babel]";
+    public bool EchoShowChannelTag { get; set; } = true;
+    public bool EchoShowWorld { get; set; } = true;
+    public bool EchoShowOriginal { get; set; } = false;
+    public ushort EchoColorId { get; set; } = 37; // Soft Sky Blue
+
+    // Output: Dedicated translation window
+    public bool OutputToWindow { get; set; } = false;
+    public bool WindowShowTimestamps { get; set; } = true;
+    public bool WindowShowWorld { get; set; } = true;
+    public bool WindowShowOriginal { get; set; } = true;
+    public bool WindowOriginalOnHoverOnly { get; set; } = false;
+    public bool WindowCompactMode { get; set; } = false;
+    public bool WindowAutoScroll { get; set; } = true;
+    public bool WindowClickThrough { get; set; } = false;
+    public float WindowBgAlpha { get; set; } = 0.85f;
+    public int WindowMaxEntries { get; set; } = 200;
+
+    [NonSerialized]
+    private IDalamudPluginInterface? pluginInterface;
+
+    public void Initialize(IDalamudPluginInterface pi)
+    {
+        pluginInterface = pi;
+    }
+
+    public void Save()
+    {
+        pluginInterface?.SavePluginConfig(this);
+    }
+}

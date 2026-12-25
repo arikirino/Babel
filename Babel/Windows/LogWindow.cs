@@ -1,0 +1,179 @@
+using System.Numerics;
+using Babel.Models;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
+
+namespace Babel.Windows;
+
+public sealed class LogWindow : Window
+{
+    private readonly Configuration config;
+    private readonly Action openConfig;
+    private readonly object entriesLock = new();
+    private readonly List<TranslationEntry> entries = [];
+    private bool scrollToBottom;
+
+    public LogWindow(Configuration config, Action openConfig)
+        : base("Babel###BabelLogWindow")
+    {
+        this.config = config;
+        this.openConfig = openConfig;
+
+        SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = new Vector2(280, 140),
+            MaximumSize = new Vector2(1600, 1200),
+        };
+        Size = new Vector2(460, 260);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public void AddEntry(TranslationEntry entry)
+    {
+        lock (entriesLock)
+        {
+            entries.Add(entry);
+            var max = Math.Clamp(config.WindowMaxEntries, 20, 1000);
+            if (entries.Count > max)
+                entries.RemoveRange(0, entries.Count - max);
+        }
+
+        if (config.WindowAutoScroll)
+            scrollToBottom = true;
+    }
+
+    public void Clear()
+    {
+        lock (entriesLock)
+            entries.Clear();
+    }
+
+    public override void PreDraw()
+    {
+        Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoCollapse;
+        if (config.WindowClickThrough)
+            Flags |= ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoTitleBar;
+
+        BgAlpha = Math.Clamp(config.WindowBgAlpha, 0.1f, 1.0f);
+    }
+
+    public override void Draw()
+    {
+        if (!config.WindowClickThrough)
+        {
+            var enabled = config.Enabled;
+            if (ImGui.Checkbox("Active", ref enabled))
+            {
+                config.Enabled = enabled;
+                config.Save();
+            }
+
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Clear"))
+                Clear();
+
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Settings"))
+                openConfig();
+
+            ImGui.Separator();
+        }
+
+        List<TranslationEntry> snapshot;
+        lock (entriesLock)
+            snapshot = [.. entries];
+
+        using (var child = ImRaii.Child("##BabelLogScroll", Vector2.Zero, false, ImGuiWindowFlags.HorizontalScrollbar))
+        {
+            if (child.Success)
+            {
+                if (snapshot.Count == 0)
+                {
+                    ImGui.TextDisabled("Waiting for translated messages...");
+                }
+                else
+                {
+                    for (var i = 0; i < snapshot.Count; i++)
+                    {
+                        DrawEntry(snapshot[i], i, config);
+                    }
+                }
+
+                if (scrollToBottom)
+                {
+                    ImGui.SetScrollHereY(1.0f);
+                    scrollToBottom = false;
+                }
+            }
+        }
+    }
+
+    public static void DrawEntry(TranslationEntry entry, int id, Configuration cfg, bool interactive = true)
+    {
+        using var _ = ImRaii.PushId(id);
+
+        if (cfg.WindowShowTimestamps)
+        {
+            ImGui.TextDisabled($"[{entry.Timestamp:HH:mm}]");
+            ImGui.SameLine(0, 4);
+        }
+
+        if (!string.IsNullOrWhiteSpace(entry.ChannelTag))
+        {
+            ImGui.TextColored(new Vector4(0.65f, 0.78f, 0.98f, 1f), $"[{entry.ChannelTag}]");
+            ImGui.SameLine(0, 4);
+        }
+
+        ImGui.TextColored(new Vector4(0.92f, 0.92f, 0.95f, 1f), $"{entry.FormatSender(cfg.WindowShowWorld)}:");
+
+        if (cfg.WindowCompactMode)
+        {
+            ImGui.SameLine(0, 5);
+        }
+        else
+        {
+            ImGui.Indent(8f);
+        }
+
+        if (!string.IsNullOrEmpty(entry.Error))
+        {
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), $"Error: {entry.Error}");
+            ImGui.PopTextWrapPos();
+        }
+        else
+        {
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextUnformatted(entry.TranslatedText);
+            ImGui.PopTextWrapPos();
+
+            if (interactive && cfg.WindowOriginalOnHoverOnly && ImGui.IsItemHovered() && !string.IsNullOrWhiteSpace(entry.OriginalText))
+            {
+                ImGui.SetTooltip(entry.OriginalText);
+            }
+        }
+
+        if (cfg.WindowShowOriginal && !cfg.WindowOriginalOnHoverOnly && !string.IsNullOrWhiteSpace(entry.OriginalText))
+        {
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextDisabled(entry.OriginalText);
+            ImGui.PopTextWrapPos();
+        }
+
+        if (!cfg.WindowCompactMode)
+        {
+            ImGui.Unindent(8f);
+            ImGui.Spacing();
+        }
+
+        if (interactive && ImGui.BeginPopupContextItem($"entry_ctx_{id}"))
+        {
+            if (ImGui.MenuItem("Copy translation"))
+                ImGui.SetClipboardText(entry.TranslatedText);
+            if (ImGui.MenuItem("Copy original"))
+                ImGui.SetClipboardText(entry.OriginalText);
+            ImGui.EndPopup();
+        }
+    }
+}

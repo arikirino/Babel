@@ -1,0 +1,194 @@
+using System.Text;
+using Babel.Models;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Dalamud.Plugin.Services;
+
+namespace Babel.Services;
+
+public sealed class ChatMonitor : IDisposable
+{
+    private static readonly HashSet<XivChatType> AllowedPlayerChannels =
+        ModelPresets.PlayerChannels.Select(c => c.Type).ToHashSet();
+
+    private readonly Configuration config;
+    private readonly IChatGui chatGui;
+    private readonly IFramework framework;
+    private readonly IPluginLog log;
+    private readonly TranslationService translator;
+    private readonly Action<TranslationEntry> onTranslated;
+
+    public ChatMonitor(
+        Configuration config,
+        IChatGui chatGui,
+        IFramework framework,
+        IPluginLog log,
+        TranslationService translator,
+        Action<TranslationEntry> onTranslated)
+    {
+        this.config = config;
+        this.chatGui = chatGui;
+        this.framework = framework;
+        this.log = log;
+        this.translator = translator;
+        this.onTranslated = onTranslated;
+
+        chatGui.ChatMessage += OnChatMessage;
+    }
+
+    private void OnChatMessage(IHandleableChatMessage chatMessage)
+    {
+        if (!config.Enabled)
+            return;
+
+        var type = chatMessage.LogKind;
+
+        // Hard guard: never translate Echo or system/battle/NPC channels
+        if (!AllowedPlayerChannels.Contains(type) || !config.EnabledChannels.Contains(type))
+            return;
+
+        if (!config.OutputToEcho && !config.OutputToWindow)
+            return;
+
+        var rawText = CleanChatText(chatMessage.Message.TextValue);
+        if (string.IsNullOrWhiteSpace(rawText))
+            return;
+
+        if (!ShouldTranslate(rawText))
+            return;
+
+        var (senderName, senderWorld) = ExtractSender(chatMessage.Sender);
+        var channelTag = ModelPresets.GetShortTag(type);
+
+        _ = Task.Run(async () =>
+        {
+            var result = await translator.TranslateAsync(rawText);
+            var entry = new TranslationEntry
+            {
+                Timestamp = DateTime.Now,
+                ChannelType = type,
+                ChannelTag = channelTag,
+                SenderName = senderName,
+                SenderWorld = senderWorld,
+                OriginalText = rawText,
+                TranslatedText = result.Text,
+                LatencyMs = result.LatencyMs,
+                FromCache = result.FromCache,
+                Error = result.Error,
+            };
+
+            onTranslated(entry);
+
+            if (config.OutputToEcho && string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(result.Text))
+            {
+                await framework.RunOnFrameworkThread(() => PrintEcho(entry));
+            }
+        });
+    }
+
+    public void PrintEcho(TranslationEntry entry)
+    {
+        try
+        {
+            var sb = new SeStringBuilder();
+            if (config.EchoColorId > 0)
+                sb.AddUiForeground(config.EchoColorId);
+
+            if (!string.IsNullOrWhiteSpace(config.EchoPrefix))
+                sb.AddText(config.EchoPrefix.Trim() + " ");
+
+            if (config.EchoShowChannelTag && !string.IsNullOrWhiteSpace(entry.ChannelTag))
+                sb.AddText($"[{entry.ChannelTag}] ");
+
+            sb.AddText($"{entry.FormatSender(config.EchoShowWorld)}: {entry.TranslatedText}");
+
+            if (config.EchoShowOriginal && !string.IsNullOrWhiteSpace(entry.OriginalText))
+                sb.AddText($" ({entry.OriginalText})");
+
+            if (config.EchoColorId > 0)
+                sb.AddUiForegroundOff();
+
+            chatGui.Print(new XivChatEntry
+            {
+                Type = XivChatType.Echo,
+                Message = sb.Build(),
+            });
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Failed to print /echo translation.");
+        }
+    }
+
+    private bool ShouldTranslate(string text)
+    {
+        if (config.OnlyTranslateJapanese)
+            return ContainsJapanese(text);
+
+        if (config.SkipAsciiOnly)
+            return ContainsNonAscii(text);
+
+        return true;
+    }
+
+    private static bool ContainsJapanese(string text)
+    {
+        foreach (var ch in text)
+        {
+            // Hiragana, Katakana, Halfwidth Katakana, CJK Unified Ideographs
+            if ((ch >= '\u3040' && ch <= '\u309F')
+                || (ch >= '\u30A0' && ch <= '\u30FF')
+                || (ch >= '\uFF66' && ch <= '\uFF9F')
+                || (ch >= '\u4E00' && ch <= '\u9FFF'))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ContainsNonAscii(string text)
+    {
+        foreach (var ch in text)
+        {
+            // Ignore private-use area FFXIV special icons (U+E000 - U+F8FF)
+            if (ch > 0x7F && !(ch >= '\uE000' && ch <= '\uF8FF'))
+                return true;
+        }
+        return false;
+    }
+
+    private static string CleanChatText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var sb = new StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            // Strip FFXIV Private Use Area glyphs (auto-translate arrows, HQ/HQ icons, party numbers)
+            if (ch >= '\uE000' && ch <= '\uF8FF')
+                continue;
+            sb.Append(ch);
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static (string Name, string World) ExtractSender(SeString sender)
+    {
+        foreach (var payload in sender.Payloads)
+        {
+            if (payload is PlayerPayload player)
+            {
+                var worldName = player.World.ValueNullable?.Name.ToString() ?? string.Empty;
+                return (player.PlayerName, worldName);
+            }
+        }
+
+        var fallback = CleanChatText(sender.TextValue);
+        return (fallback, string.Empty);
+    }
+
+    public void Dispose()
+    {
+        chatGui.ChatMessage -= OnChatMessage;
+    }
+}
