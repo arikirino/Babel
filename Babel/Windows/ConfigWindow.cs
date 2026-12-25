@@ -566,6 +566,16 @@ public sealed class ConfigWindow : Window
             config.Save();
         }
 
+        var ignoreSelf = config.IgnoreOwnMessages;
+        if (ImGui.Checkbox("Ignore my own messages", ref ignoreSelf))
+        {
+            config.IgnoreOwnMessages = ignoreSelf;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Don't auto-translate messages sent by your character. Manual T button in Live Chat still works.");
+
+        ImGui.SameLine(0, 14);
         var glossary = config.IncludeFfxivGlossary;
         if (ImGui.Checkbox("FFXIV term glossary", ref glossary))
         {
@@ -575,7 +585,6 @@ public sealed class ConfigWindow : Window
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Hints common JP raid/party terms like 散開, 頭割り, よろしく, お疲れ様.");
 
-        ImGui.SameLine(0, 14);
         var cacheOn = config.EnablePhraseCache;
         if (ImGui.Checkbox($"Cache repeated phrases ({translator.CacheCount})", ref cacheOn))
         {

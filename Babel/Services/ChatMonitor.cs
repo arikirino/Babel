@@ -16,6 +16,7 @@ public sealed class ChatMonitor : IDisposable
     private readonly Configuration config;
     private readonly IChatGui chatGui;
     private readonly IFramework framework;
+    private readonly IPlayerState playerState;
     private readonly IPluginLog log;
     private readonly TranslationService translator;
     private readonly Action<TranslationEntry> onTranslated;
@@ -26,6 +27,7 @@ public sealed class ChatMonitor : IDisposable
         Configuration config,
         IChatGui chatGui,
         IFramework framework,
+        IPlayerState playerState,
         IPluginLog log,
         TranslationService translator,
         Action<TranslationEntry> onTranslated,
@@ -34,6 +36,7 @@ public sealed class ChatMonitor : IDisposable
         this.config = config;
         this.chatGui = chatGui;
         this.framework = framework;
+        this.playerState = playerState;
         this.log = log;
         this.translator = translator;
         this.onTranslated = onTranslated;
@@ -72,6 +75,9 @@ public sealed class ChatMonitor : IDisposable
         onChatFeed(feedEntry);
 
         if (!config.Enabled || !config.EnabledChannels.Contains(type))
+            return;
+
+        if (config.IgnoreOwnMessages && IsOwnMessage(type, senderName))
             return;
 
         if (!ShouldTranslate(rawText))
@@ -170,6 +176,18 @@ public sealed class ChatMonitor : IDisposable
         {
             log.Error(ex, "Failed to print /echo translation.");
         }
+    }
+
+    private bool IsOwnMessage(XivChatType type, string senderName)
+    {
+        if (type == XivChatType.TellOutgoing)
+            return true;
+
+        var localName = playerState.CharacterName;
+        if (string.IsNullOrWhiteSpace(localName) || string.IsNullOrWhiteSpace(senderName))
+            return false;
+
+        return string.Equals(senderName.Trim(), localName.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly HashSet<string> CommonEnglishWords = new(StringComparer.OrdinalIgnoreCase)

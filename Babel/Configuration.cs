@@ -47,6 +47,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool OnlyTranslateJapanese { get; set; } = false;
     public bool SkipAsciiOnly { get; set; } = true;
     public bool IncludeFfxivGlossary { get; set; } = true;
+    public bool IgnoreOwnMessages { get; set; } = true;
     public string CustomPrompt { get; set; } = string.Empty;
     public bool EnablePhraseCache { get; set; } = true;
     public int MaxConcurrentRequests { get; set; } = 2;

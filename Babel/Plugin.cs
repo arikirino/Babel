@@ -28,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
         ICommandManager commandManager,
         IChatGui chatGui,
         IFramework framework,
+        IPlayerState playerState,
         IPluginLog pluginLog)
     {
         this.pluginInterface = pluginInterface;
@@ -45,6 +46,7 @@ public sealed class Plugin : IDalamudPlugin
             config,
             chatGui,
             framework,
+            playerState,
             pluginLog,
             translator,
             entry => logWindow.AddEntry(entry),
