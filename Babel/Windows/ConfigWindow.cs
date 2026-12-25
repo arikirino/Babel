@@ -549,13 +549,13 @@ public sealed class ConfigWindow : Window
 
         var filter = (int)config.LanguageFilter;
         ImGui.SetNextItemWidth(250);
-        if (ImGui.Combo("Auto-Translate Filter", ref filter, "All non-English (non-ASCII)\0Japanese only (Kana / Kanji)\0All messages (any language)\0"))
+        if (ImGui.Combo("Auto-Translate Filter", ref filter, "All languages (auto-detect)\0Non-ASCII languages only\0Japanese only (Kana / Kanji)\0"))
         {
             config.LanguageFilter = (LanguageFilterMode)filter;
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Non-ASCII covers JP, ZH, KO, RU, TH, and accented EU languages.\nChoose 'All messages' to also auto-translate unaccented Spanish/French/German.");
+            ImGui.SetTooltip("Auto-detect translates any foreign language (JP, ZH, KO, ES, FR, DE, ID, TL, etc.) and skips plain English.");
 
         ImGui.SameLine(0, 14);
         var targetLang = config.TargetLanguage;

@@ -99,17 +99,23 @@ public sealed class ChatMonitor : IDisposable
             {
                 var result = await translator.TranslateAsync(feedEntry.OriginalText, label);
 
-                // In AllMessages auto-mode, skip echoing/storing if the text was already in the target language
+                // In auto-detect mode, skip echoing/storing if the text was already in the target language
                 if (isAuto
-                    && config.LanguageFilter == LanguageFilterMode.AllMessages
+                    && config.LanguageFilter == LanguageFilterMode.AllLanguages
                     && string.IsNullOrEmpty(result.Error)
-                    && IsEffectivelySame(feedEntry.OriginalText, result.Text))
+                    && (string.Equals(result.Text.Trim(), "[SAME]", StringComparison.OrdinalIgnoreCase)
+                        || IsEffectivelySame(feedEntry.OriginalText, result.Text)))
                 {
                     feedEntry.IsTranslating = false;
                     return;
                 }
 
-                feedEntry.TranslatedText = result.Text;
+                // If user manually clicked translate on a message the LLM marked [SAME], show original cleanly
+                var finalText = string.Equals(result.Text.Trim(), "[SAME]", StringComparison.OrdinalIgnoreCase)
+                    ? feedEntry.OriginalText
+                    : result.Text;
+
+                feedEntry.TranslatedText = finalText;
                 feedEntry.LatencyMs = result.LatencyMs;
                 feedEntry.FromCache = result.FromCache;
                 feedEntry.Error = result.Error;
@@ -118,7 +124,7 @@ public sealed class ChatMonitor : IDisposable
                 var entry = feedEntry.ToTranslationEntry();
                 onTranslated(entry);
 
-                if (printToEcho && string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(result.Text))
+                if (printToEcho && string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(finalText))
                 {
                     await framework.RunOnFrameworkThread(() => PrintEcho(entry));
                 }
@@ -166,15 +172,102 @@ public sealed class ChatMonitor : IDisposable
         }
     }
 
+    private static readonly HashSet<string> CommonEnglishWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "a", "about", "after", "again", "all", "already", "also", "am", "an", "and", "any", "are", "aren't",
+        "as", "at", "back", "bad", "be", "because", "been", "before", "being", "best", "better", "big", "bit",
+        "bro", "brb", "afk", "but", "by", "can", "can't", "cant", "come", "cool", "could", "cuz", "damn",
+        "day", "did", "didn't", "didnt", "do", "does", "doesn't", "doesnt", "doing", "don't", "dont", "done",
+        "down", "even", "ever", "everyone", "feel", "fine", "first", "for", "from", "fuck", "fucking", "fun",
+        "game", "get", "getting", "gg", "ggs", "give", "go", "going", "gonna", "good", "got", "great", "gtg",
+        "guess", "guy", "guys", "had", "haha", "hahaha", "has", "have", "haven't", "having", "he", "he's",
+        "hello", "help", "her", "here", "hey", "hi", "him", "his", "hmm", "hope", "how", "i", "i'd", "i'll",
+        "i'm", "im", "i've", "ive", "idk", "if", "in", "into", "is", "isn't", "isnt", "it", "it's", "its",
+        "just", "keep", "kinda", "know", "last", "later", "let", "let's", "lets", "like", "little", "lmao",
+        "lmfao", "lol", "long", "look", "looking", "lot", "love", "make", "man", "maybe", "me", "mean",
+        "might", "more", "most", "much", "my", "nah", "need", "never", "new", "next", "nice", "no", "nope",
+        "not", "nothing", "now", "np", "of", "off", "oh", "ok", "okay", "old", "omg", "on", "once", "one",
+        "only", "or", "other", "our", "out", "over", "party", "people", "please", "pls", "plz", "pretty",
+        "probably", "pull", "put", "ready", "real", "really", "right", "rip", "run", "same", "say", "see",
+        "she", "she's", "shit", "should", "so", "some", "someone", "something", "sorry", "sry", "still",
+        "stop", "stuff", "sure", "take", "tank", "tbh", "tell", "than", "thank", "thanks", "that", "that's",
+        "thats", "the", "their", "them", "then", "there", "these", "they", "they're", "thing", "things",
+        "think", "this", "tho", "though", "time", "to", "today", "too", "try", "trying", "two", "ty", "tyfp",
+        "uh", "um", "up", "us", "use", "very", "wait", "wanna", "want", "was", "wasn't", "watch", "way",
+        "wb", "we", "we're", "well", "went", "were", "what", "what's", "whats", "when", "where", "which",
+        "while", "who", "why", "will", "with", "won't", "wont", "work", "working", "would", "wow", "wtf",
+        "xd", "ya", "yay", "yeah", "yep", "yes", "yet", "yo", "you", "you're", "youre", "your", "yup",
+    };
+
     private bool ShouldTranslate(string text)
     {
         return config.LanguageFilter switch
         {
             LanguageFilterMode.JapaneseOnly => ContainsJapanese(text),
             LanguageFilterMode.NonAscii => ContainsNonAscii(text),
-            LanguageFilterMode.AllMessages => text.Length >= 2,
-            _ => ContainsNonAscii(text),
+            LanguageFilterMode.AllLanguages => ShouldAutoTranslateAnyLanguage(text),
+            _ => ShouldAutoTranslateAnyLanguage(text),
         };
+    }
+
+    private bool ShouldAutoTranslateAnyLanguage(string text)
+    {
+        if (text.Length < 2)
+            return false;
+
+        // Any non-ASCII script (JP, ZH, KO, RU, TH, accented EU, etc.) always translates
+        if (ContainsNonAscii(text))
+            return true;
+
+        // If target isn't English, translate ASCII text too
+        var targetIsEnglish = string.IsNullOrWhiteSpace(config.TargetLanguage)
+            || config.TargetLanguage.Equals("English", StringComparison.OrdinalIgnoreCase)
+            || config.TargetLanguage.Equals("EN", StringComparison.OrdinalIgnoreCase);
+        if (!targetIsEnglish)
+            return true;
+
+        // Skip pure punctuation / numbers / kaomoji like "o/", "???", "123"
+        var words = ExtractAsciiWords(text);
+        if (words.Count == 0)
+            return false;
+
+        // If most words are clearly common English, skip calling the model
+        var englishHits = 0;
+        foreach (var w in words)
+        {
+            if (CommonEnglishWords.Contains(w))
+                englishHits++;
+        }
+
+        var ratio = (double)englishHits / words.Count;
+        return ratio < 0.55;
+    }
+
+    private static List<string> ExtractAsciiWords(string text)
+    {
+        var words = new List<string>();
+        var sb = new StringBuilder();
+        foreach (var ch in text)
+        {
+            if (char.IsLetter(ch) || ch == '\'')
+            {
+                sb.Append(ch);
+            }
+            else if (sb.Length > 0)
+            {
+                var w = sb.ToString().Trim('\'');
+                if (w.Length > 0)
+                    words.Add(w);
+                sb.Clear();
+            }
+        }
+        if (sb.Length > 0)
+        {
+            var w = sb.ToString().Trim('\'');
+            if (w.Length > 0)
+                words.Add(w);
+        }
+        return words;
     }
 
     private static bool IsEffectivelySame(string a, string b)

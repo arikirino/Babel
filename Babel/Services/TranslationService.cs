@@ -206,8 +206,9 @@ public sealed partial class TranslationService : IDisposable
             return [new { role = "user", content = userPrompt }];
         }
 
-        var sys = $"You are a concise Final Fantasy XIV chat translator. Translate the user's message into natural {target}. " +
-                  "Output ONLY the translation—no notes, quotes, or explanations.";
+        var sys = $"You are a concise Final Fantasy XIV chat translator. Auto-detect the language of the message. " +
+                  $"If the message is already in {target}, reply with ONLY the exact token [SAME]. " +
+                  $"Otherwise, translate it into natural {target} and output ONLY the translation—no notes, quotes, or explanations.";
         if (config.IncludeFfxivGlossary)
             sys += " " + FfxivGlossary;
 
