@@ -195,7 +195,7 @@ public sealed class ChatMonitor : IDisposable
     {
         "about", "actually", "afk", "after", "again", "alive", "all", "almost", "already", "also", "always",
         "am", "an", "and", "annoying", "another", "any", "are", "aren't", "arent", "around", "arse", "as", "ask",
-        "ass", "at", "away", "back", "bad", "basically", "be", "because", "been", "before", "being", "best",
+        "ass", "at", "away", "back", "bad", "basically", "battle", "be", "because", "been", "before", "being", "best",
         "better", "between", "big", "bit", "both", "brb", "bro", "btw", "busy", "but", "by", "bye", "came",
         "can", "can't", "cant", "come", "cool", "could", "couldn't", "couldnt", "coz", "crazy", "cuz", "damn",
         "day", "dead", "did", "didn't", "didnt", "died", "do", "does", "doesn't", "doesnt", "doing", "don't",
@@ -208,12 +208,12 @@ public sealed class ChatMonitor : IDisposable
         "hi", "high", "him", "his", "hm", "hmm", "hope", "how", "i", "i'd", "i'll", "i'm", "i've", "id",
         "idea", "ideas", "idk", "if", "im", "imo", "impossible", "improve", "into", "is", "isn't", "isnt",
         "it", "it's", "its", "ive", "just", "keep", "kinda", "know", "last", "later", "let", "let's", "lets",
-        "like", "literally", "little", "lmao", "lmfao", "lock", "lol", "long", "look", "looking", "lose",
+        "like", "literally", "little", "lmao", "lmfao", "lock", "lol", "long", "longer", "look", "looking", "lose",
         "losing", "lost", "lot", "lots", "love", "low", "made", "make", "man", "many", "may", "maybe", "mean",
-        "means", "might", "more", "most", "much", "must", "my", "nah", "need", "never", "new", "next", "ngl",
-        "nice", "nope", "not", "nothing", "now", "np", "of", "off", "oh", "ok", "okay", "old", "omg", "on",
-        "once", "one", "only", "oo", "or", "other", "our", "out", "over", "own", "party", "people", "play",
-        "please", "pls", "plz", "pose", "possible", "pretty", "probably", "pull", "put", "quite", "r",
+        "means", "meow", "might", "more", "most", "much", "must", "my", "nah", "need", "never", "new", "next", "ngl",
+        "nice", "nope", "not", "nothing", "now", "np", "nvm", "of", "off", "oh", "ok", "okay", "old", "omg", "on",
+        "once", "one", "only", "oo", "or", "other", "our", "out", "over", "own", "owo", "party", "people", "play",
+        "please", "pls", "plz", "pose", "poses", "possible", "pretty", "probably", "pull", "put", "quite", "r",
         "rather", "ready", "real", "really", "right", "rip", "rofl", "run", "said", "same", "say", "see",
         "seem", "seems", "she", "she's", "shit", "short", "should", "shouldn't", "shouldnt", "slow", "small",
         "some", "someone", "something", "soon", "sorry", "sorta", "sry", "still", "stop", "stuff", "such",
@@ -290,35 +290,77 @@ public sealed class ChatMonitor : IDisposable
         if (words.Count == 0)
             return false;
 
+        // Any English contraction (she's, don't, I'm, we're, you've, they'll, I'd) with no foreign markers -> English
+        var hasEnglishContraction = false;
         var englishHits = 0;
         var foreignHits = 0;
         foreach (var raw in words)
         {
-            var collapsed = CollapseRepeats(raw);
-            if (ForeignMarkerWords.Contains(raw) || ForeignMarkerWords.Contains(collapsed))
+            var collapsed1 = CollapseRepeats(raw, maxRun: 1);
+            var collapsed2 = CollapseRepeats(raw, maxRun: 2);
+
+            if (IsEnglishContraction(raw))
+                hasEnglishContraction = true;
+
+            if (ForeignMarkerWords.Contains(raw) || ForeignMarkerWords.Contains(collapsed2))
                 foreignHits++;
-            if (CommonEnglishWords.Contains(raw) || CommonEnglishWords.Contains(collapsed))
+
+            if (CommonEnglishWords.Contains(raw)
+                || CommonEnglishWords.Contains(collapsed2)
+                || CommonEnglishWords.Contains(collapsed1)
+                || LooksLikeEnglishWord(raw))
+            {
                 englishHits++;
+            }
         }
 
         // Unambiguous foreign words win unless clearly outweighed by English
         if (foreignHits > 0 && foreignHits >= englishHits)
             return true;
 
-        // 2+ English words or >= 30% English words -> treat as English and skip
-        if (englishHits >= 2 || (double)englishHits / words.Count >= 0.30)
+        // Any clear English word/contraction with zero foreign markers -> skip
+        if (foreignHits == 0 && (hasEnglishContraction || englishHits >= 1))
             return false;
 
-        // Single elongated interjection / laugh / short noise token (e.g. "ooo", "yaaa", "a")
-        if (words.Count == 1 && CollapseRepeats(words[0]).Length <= 2)
+        // Single short interjection / sound effect (e.g. "ohh", "pssss", "hmm", "ooo", "yaaa")
+        if (words.Count == 1 && CollapseRepeats(words[0], maxRun: 1).Length <= 2)
             return false;
 
         return true;
     }
 
-    private static string CollapseRepeats(string word)
+    private static bool IsEnglishContraction(string word)
     {
-        if (word.Length <= 2) return word;
+        var idx = word.IndexOf('\'');
+        if (idx <= 0 || idx >= word.Length - 1)
+            return false;
+        var suffix = word[(idx + 1)..];
+        return suffix.Equals("t", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("s", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("m", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("re", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("ve", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("ll", StringComparison.OrdinalIgnoreCase)
+            || suffix.Equals("d", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool LooksLikeEnglishWord(string word)
+    {
+        if (word.Length < 5)
+            return false;
+        return word.EndsWith("ing", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("tion", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("ment", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("ness", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("ould", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("n't", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("ight", StringComparison.OrdinalIgnoreCase)
+            || word.EndsWith("atch", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CollapseRepeats(string word, int maxRun = 2)
+    {
+        if (word.Length <= maxRun) return word;
         var sb = new StringBuilder(word.Length);
         char prev = '\0';
         var run = 0;
@@ -328,7 +370,7 @@ public sealed class ChatMonitor : IDisposable
             if (lower == prev)
             {
                 run++;
-                if (run <= 1) sb.Append(ch); // keep at most 2 consecutive identical letters
+                if (run < maxRun) sb.Append(ch);
             }
             else
             {
