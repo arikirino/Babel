@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Authors>ari</Authors>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Description>Local AI &amp; API chat translator for FFXIV.</Description>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
@@ -10,4 +10,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PluginName>Babel</PluginName>
   </PropertyGroup>
+
+  <Target Name="CopyToRoot" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)$(AssemblyName).json;$(TargetDir)$(AssemblyName).deps.json" DestinationFolder="$(ProjectDir).." SkipUnchangedFiles="true" Condition="Exists('$(TargetDir)$(AssemblyName).json')" />
+  </Target>
 </Project>

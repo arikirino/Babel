@@ -20,4 +20,4 @@ Requires [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and Da
 build.bat
 ```
 
-Load `Babel\bin\Release\` in **Dalamud Settings → Experimental → Dev Plugin Locations**.
+Load `Babel.dll` (copied to the root folder after building) in **Dalamud Settings → Experimental → Dev Plugin Locations**.

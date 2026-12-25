@@ -6,6 +6,8 @@ out/
 *.exe
 *.dll
 *.pdb
+/Babel.json
+/Babel.deps.json
 
 # Visual Studio / Rider / VS Code
 .vs/
