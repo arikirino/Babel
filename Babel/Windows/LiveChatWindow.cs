@@ -153,7 +153,7 @@ public sealed class LiveChatWindow : Window
 
         var hasTranslation = !string.IsNullOrWhiteSpace(entry.TranslatedText);
 
-        // Small translate button on the left
+        // Small fixed-width translate button on the left so timestamps stay aligned
         using (ImRaii.Disabled(entry.IsTranslating))
         {
             var btnLabel = entry.IsTranslating ? ".." : (hasTranslation ? "Re" : "T");
@@ -161,7 +161,8 @@ public sealed class LiveChatWindow : Window
                 ? ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.18f, 0.36f, 0.24f, 0.75f))
                 : ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.22f, 0.25f, 0.34f, 0.80f));
 
-            if (ImGui.SmallButton($"{btnLabel}##tr"))
+            using var pad = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, 1));
+            if (ImGui.Button($"{btnLabel}##tr", new Vector2(24, 0)))
                 translateEntry(entry, echoManual);
         }
 

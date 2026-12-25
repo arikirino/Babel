@@ -141,15 +141,40 @@ public sealed class LogWindow : Window
         if (count <= 0)
             return;
 
-        // Smooth animated indeterminate progress bar
-        var t = (float)(ImGui.GetTime() * 0.65 % 2.0);
-        var frac = t <= 1.0f ? t : 2.0f - t;
-        var overlay = count > 1
-            ? $"Translating ({count} queued, {elapsed:0.0}s): {label}"
-            : $"Translating ({elapsed:0.0}s): {label}";
+        // Clean muted status line
+        var status = count > 1
+            ? $"Translating ({count} queued · {elapsed:0.0}s)  {label}"
+            : $"Translating ({elapsed:0.0}s)  {label}";
+        ImGui.TextDisabled(status);
 
-        using var barColor = ImRaii.PushColor(ImGuiCol.PlotHistogram, new Vector4(0.42f, 0.62f, 0.90f, 0.85f));
-        ImGui.ProgressBar(frac, new Vector2(-1, 16), overlay);
+        // Thin 3px indeterminate sliding bar using the user's active Dalamud theme accent
+        var drawList = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        const float height = 3f;
+
+        var trackColor = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.08f));
+        var accentVec = ImGui.GetStyle().Colors[(int)ImGuiCol.TitleBgActive];
+        // Brighten slightly so it reads cleanly against dark backgrounds
+        var barColor = ImGui.GetColorU32(new Vector4(
+            Math.Min(1f, accentVec.X + 0.25f),
+            Math.Min(1f, accentVec.Y + 0.25f),
+            Math.Min(1f, accentVec.Z + 0.25f),
+            0.95f));
+
+        drawList.AddRectFilled(pos, new Vector2(pos.X + width, pos.Y + height), trackColor, 1.5f);
+
+        // Smooth left-to-right gliding segment
+        var t = (float)(ImGui.GetTime() * 0.85 % 1.0);
+        var segW = MathF.Max(36f, width * 0.28f);
+        var startX = pos.X - segW + (width + segW) * t;
+        var clampedStart = MathF.Max(pos.X, startX);
+        var clampedEnd = MathF.Min(pos.X + width, startX + segW);
+
+        if (clampedEnd > clampedStart)
+            drawList.AddRectFilled(new Vector2(clampedStart, pos.Y), new Vector2(clampedEnd, pos.Y + height), barColor, 1.5f);
+
+        ImGui.Dummy(new Vector2(width, height + 2f));
     }
 
     public static void DrawEntry(TranslationEntry entry, int id, Configuration cfg, bool interactive = true)
