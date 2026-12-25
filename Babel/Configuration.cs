@@ -5,6 +5,13 @@ using Babel.Models;
 
 namespace Babel;
 
+public enum LanguageFilterMode
+{
+    NonAscii = 0,
+    JapaneseOnly = 1,
+    AllMessages = 2,
+}
+
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
@@ -36,7 +43,8 @@ public sealed class Configuration : IPluginConfiguration
 
     // Translation behavior
     public string TargetLanguage { get; set; } = "English";
-    public bool OnlyTranslateJapanese { get; set; } = true;
+    public LanguageFilterMode LanguageFilter { get; set; } = LanguageFilterMode.NonAscii;
+    public bool OnlyTranslateJapanese { get; set; } = false;
     public bool SkipAsciiOnly { get; set; } = true;
     public bool IncludeFfxivGlossary { get; set; } = true;
     public string CustomPrompt { get; set; } = string.Empty;

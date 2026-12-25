@@ -74,16 +74,13 @@ public sealed class ChatMonitor : IDisposable
         if (!config.Enabled || !config.EnabledChannels.Contains(type))
             return;
 
-        if (!config.OutputToEcho && !config.OutputToWindow)
-            return;
-
         if (!ShouldTranslate(rawText))
             return;
 
-        TranslateFeedEntry(feedEntry, config.OutputToEcho);
+        TranslateFeedEntry(feedEntry, config.OutputToEcho, isAuto: true);
     }
 
-    public void TranslateFeedEntry(ChatFeedEntry feedEntry, bool printToEcho)
+    public void TranslateFeedEntry(ChatFeedEntry feedEntry, bool printToEcho, bool isAuto = false)
     {
         if (feedEntry.IsTranslating)
             return;
@@ -101,6 +98,17 @@ public sealed class ChatMonitor : IDisposable
             try
             {
                 var result = await translator.TranslateAsync(feedEntry.OriginalText, label);
+
+                // In AllMessages auto-mode, skip echoing/storing if the text was already in the target language
+                if (isAuto
+                    && config.LanguageFilter == LanguageFilterMode.AllMessages
+                    && string.IsNullOrEmpty(result.Error)
+                    && IsEffectivelySame(feedEntry.OriginalText, result.Text))
+                {
+                    feedEntry.IsTranslating = false;
+                    return;
+                }
+
                 feedEntry.TranslatedText = result.Text;
                 feedEntry.LatencyMs = result.LatencyMs;
                 feedEntry.FromCache = result.FromCache;
@@ -160,13 +168,29 @@ public sealed class ChatMonitor : IDisposable
 
     private bool ShouldTranslate(string text)
     {
-        if (config.OnlyTranslateJapanese)
-            return ContainsJapanese(text);
+        return config.LanguageFilter switch
+        {
+            LanguageFilterMode.JapaneseOnly => ContainsJapanese(text),
+            LanguageFilterMode.NonAscii => ContainsNonAscii(text),
+            LanguageFilterMode.AllMessages => text.Length >= 2,
+            _ => ContainsNonAscii(text),
+        };
+    }
 
-        if (config.SkipAsciiOnly)
-            return ContainsNonAscii(text);
+    private static bool IsEffectivelySame(string a, string b)
+    {
+        static string Norm(string s)
+        {
+            var sb = new StringBuilder(s.Length);
+            foreach (var c in s)
+            {
+                if (char.IsLetterOrDigit(c))
+                    sb.Append(char.ToLowerInvariant(c));
+            }
+            return sb.ToString();
+        }
 
-        return true;
+        return string.Equals(Norm(a), Norm(b), StringComparison.Ordinal);
     }
 
     private static bool ContainsJapanese(string text)

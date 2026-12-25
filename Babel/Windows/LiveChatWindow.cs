@@ -74,7 +74,17 @@ public sealed class LiveChatWindow : Window
     public override void Draw()
     {
         // Minimal top toolbar
-        ImGui.SetNextItemWidth(140);
+        var autoOn = config.Enabled;
+        if (ImGui.Checkbox("Auto", ref autoOn))
+        {
+            config.Enabled = autoOn;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Auto-translate incoming messages on enabled channels.");
+
+        ImGui.SameLine(0, 8);
+        ImGui.SetNextItemWidth(120);
         ImGui.InputTextWithHint("##ChatFilter", "Filter...", ref filterText, 128);
 
         ImGui.SameLine(0, 8);

@@ -470,16 +470,25 @@ public sealed class ConfigWindow : Window
     {
         ImGui.Spacing();
 
-        var onlyJp = config.OnlyTranslateJapanese;
-        if (ImGui.Checkbox("Only translate Japanese (Kana / Kanji)", ref onlyJp))
+        var filter = (int)config.LanguageFilter;
+        ImGui.SetNextItemWidth(250);
+        if (ImGui.Combo("Auto-Translate Filter", ref filter, "All non-English (non-ASCII)\0Japanese only (Kana / Kanji)\0All messages (any language)\0"))
         {
-            config.OnlyTranslateJapanese = onlyJp;
+            config.LanguageFilter = (LanguageFilterMode)filter;
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Skips English and other non-Japanese messages so the model only runs when needed.");
+            ImGui.SetTooltip("Non-ASCII covers JP, ZH, KO, RU, TH, and accented EU languages.\nChoose 'All messages' to also auto-translate unaccented Spanish/French/German.");
 
-        ImGui.SameLine(0, 16);
+        ImGui.SameLine(0, 14);
+        var targetLang = config.TargetLanguage;
+        ImGui.SetNextItemWidth(110);
+        if (ImGui.InputText("Target", ref targetLang, 48))
+        {
+            config.TargetLanguage = targetLang;
+            config.Save();
+        }
+
         var glossary = config.IncludeFfxivGlossary;
         if (ImGui.Checkbox("FFXIV term glossary", ref glossary))
         {
@@ -489,6 +498,7 @@ public sealed class ConfigWindow : Window
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Hints common JP raid/party terms like 散開, 頭割り, よろしく, お疲れ様.");
 
+        ImGui.SameLine(0, 14);
         var cacheOn = config.EnablePhraseCache;
         if (ImGui.Checkbox($"Cache repeated phrases ({translator.CacheCount})", ref cacheOn))
         {
