@@ -110,7 +110,8 @@ public sealed class ChatMonitor : IDisposable
                     && config.LanguageFilter == LanguageFilterMode.AllLanguages
                     && string.IsNullOrEmpty(result.Error)
                     && (string.Equals(result.Text.Trim(), "[SAME]", StringComparison.OrdinalIgnoreCase)
-                        || IsEffectivelySame(feedEntry.OriginalText, result.Text)))
+                        || IsEffectivelySame(feedEntry.OriginalText, result.Text)
+                        || (!ContainsNonAscii(feedEntry.OriginalText) && HasHighWordOverlap(feedEntry.OriginalText, result.Text))))
                 {
                     feedEntry.IsTranslating = false;
                     return;
@@ -192,29 +193,69 @@ public sealed class ChatMonitor : IDisposable
 
     private static readonly HashSet<string> CommonEnglishWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "a", "about", "after", "again", "all", "already", "also", "am", "an", "and", "any", "are", "aren't",
-        "as", "at", "back", "bad", "be", "because", "been", "before", "being", "best", "better", "big", "bit",
-        "bro", "brb", "afk", "but", "by", "can", "can't", "cant", "come", "cool", "could", "cuz", "damn",
-        "day", "did", "didn't", "didnt", "do", "does", "doesn't", "doesnt", "doing", "don't", "dont", "done",
-        "down", "even", "ever", "everyone", "feel", "fine", "first", "for", "from", "fuck", "fucking", "fun",
-        "game", "get", "getting", "gg", "ggs", "give", "go", "going", "gonna", "good", "got", "great", "gtg",
-        "guess", "guy", "guys", "had", "haha", "hahaha", "has", "have", "haven't", "having", "he", "he's",
-        "hello", "help", "her", "here", "hey", "hi", "him", "his", "hmm", "hope", "how", "i", "i'd", "i'll",
-        "i'm", "im", "i've", "ive", "idk", "if", "in", "into", "is", "isn't", "isnt", "it", "it's", "its",
-        "just", "keep", "kinda", "know", "last", "later", "let", "let's", "lets", "like", "little", "lmao",
-        "lmfao", "lol", "long", "look", "looking", "lot", "love", "make", "man", "maybe", "me", "mean",
-        "might", "more", "most", "much", "my", "nah", "need", "never", "new", "next", "nice", "no", "nope",
-        "not", "nothing", "now", "np", "of", "off", "oh", "ok", "okay", "old", "omg", "on", "once", "one",
-        "only", "or", "other", "our", "out", "over", "party", "people", "please", "pls", "plz", "pretty",
-        "probably", "pull", "put", "ready", "real", "really", "right", "rip", "run", "same", "say", "see",
-        "she", "she's", "shit", "should", "so", "some", "someone", "something", "sorry", "sry", "still",
-        "stop", "stuff", "sure", "take", "tank", "tbh", "tell", "than", "thank", "thanks", "that", "that's",
-        "thats", "the", "their", "them", "then", "there", "these", "they", "they're", "thing", "things",
-        "think", "this", "tho", "though", "time", "to", "today", "too", "try", "trying", "two", "ty", "tyfp",
-        "uh", "um", "up", "us", "use", "very", "wait", "wanna", "want", "was", "wasn't", "watch", "way",
-        "wb", "we", "we're", "well", "went", "were", "what", "what's", "whats", "when", "where", "which",
-        "while", "who", "why", "will", "with", "won't", "wont", "work", "working", "would", "wow", "wtf",
-        "xd", "ya", "yay", "yeah", "yep", "yes", "yet", "yo", "you", "you're", "youre", "your", "yup",
+        "about", "actually", "afk", "after", "again", "alive", "all", "almost", "already", "also", "always",
+        "am", "an", "and", "annoying", "another", "any", "are", "aren't", "arent", "around", "arse", "as", "ask",
+        "ass", "at", "away", "back", "bad", "basically", "be", "because", "been", "before", "being", "best",
+        "better", "between", "big", "bit", "both", "brb", "bro", "btw", "busy", "but", "by", "bye", "came",
+        "can", "can't", "cant", "come", "cool", "could", "couldn't", "couldnt", "coz", "crazy", "cuz", "damn",
+        "day", "dead", "did", "didn't", "didnt", "died", "do", "does", "doesn't", "doesnt", "doing", "don't",
+        "dont", "done", "down", "dude", "dun", "dunno", "each", "easy", "empty", "enough", "even", "ever",
+        "every", "everyone", "false", "fast", "fck", "fcking", "feel", "few", "find", "fine", "first", "for",
+        "found", "free", "from", "fuck", "fucking", "full", "fun", "funny", "game", "gave", "get", "getting",
+        "gg", "ggs", "give", "go", "going", "gone", "gonna", "good", "got", "gotta", "great", "gtg", "guess",
+        "guy", "guys", "had", "haha", "hahaha", "hand", "hard", "has", "hasn't", "hasnt", "hate", "have",
+        "haven't", "havent", "having", "he", "he's", "hear", "hell", "hello", "help", "her", "here", "hey",
+        "hi", "high", "him", "his", "hm", "hmm", "hope", "how", "i", "i'd", "i'll", "i'm", "i've", "id",
+        "idea", "ideas", "idk", "if", "im", "imo", "impossible", "improve", "into", "is", "isn't", "isnt",
+        "it", "it's", "its", "ive", "just", "keep", "kinda", "know", "last", "later", "let", "let's", "lets",
+        "like", "literally", "little", "lmao", "lmfao", "lock", "lol", "long", "look", "looking", "lose",
+        "losing", "lost", "lot", "lots", "love", "low", "made", "make", "man", "many", "may", "maybe", "mean",
+        "means", "might", "more", "most", "much", "must", "my", "nah", "need", "never", "new", "next", "ngl",
+        "nice", "nope", "not", "nothing", "now", "np", "of", "off", "oh", "ok", "okay", "old", "omg", "on",
+        "once", "one", "only", "oo", "or", "other", "our", "out", "over", "own", "party", "people", "play",
+        "please", "pls", "plz", "pose", "possible", "pretty", "probably", "pull", "put", "quite", "r",
+        "rather", "ready", "real", "really", "right", "rip", "rofl", "run", "said", "same", "say", "see",
+        "seem", "seems", "she", "she's", "shit", "short", "should", "shouldn't", "shouldnt", "slow", "small",
+        "some", "someone", "something", "soon", "sorry", "sorta", "sry", "still", "stop", "stuff", "such",
+        "suck", "sucks", "sure", "take", "tank", "tbh", "tell", "than", "thank", "thanks", "that", "that's",
+        "thats", "the", "their", "them", "then", "there", "there's", "these", "they", "they're", "theyre",
+        "thing", "things", "think", "this", "tho", "those", "though", "through", "thx", "till", "time", "to",
+        "today", "told", "too", "took", "tried", "true", "try", "trying", "two", "ty", "tyfp", "u", "uh",
+        "uhm", "um", "under", "up", "update", "ur", "us", "use", "used", "very", "wait", "wanna", "want",
+        "was", "wasn't", "wasnt", "wat", "watch", "way", "wb", "we", "we're", "weba", "weird", "well", "went",
+        "were", "weren't", "werent", "what", "what's", "whats", "when", "where", "which", "while", "who",
+        "whoa", "why", "wild", "will", "with", "woah", "won't", "wont", "work", "working", "worst", "would",
+        "wouldn't", "wouldnt", "wow", "wrong", "wtf", "wut", "xd", "ya", "yay", "yeah", "yep", "yes", "yet",
+        "yo", "you", "you're", "youre", "your", "yup",
+    };
+
+    private static readonly HashSet<string> ForeignMarkerWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // German
+        "ich", "bist", "nicht", "und", "das", "der", "die", "ein", "eine", "mein", "dein", "mir", "dir",
+        "wir", "ihr", "ist", "kann", "tut", "aber", "oder", "auch", "schon", "noch", "sehr", "bitte", "danke",
+        "hallo", "dich", "mich", "sich", "bis", "warum", "wann", "weil", "wenn", "habe", "hast", "sind",
+        // Spanish
+        "que", "por", "para", "con", "una", "uno", "los", "las", "del", "pero", "como", "esta", "esto",
+        "vamos", "tengo", "quiero", "puedo", "hola", "gracias", "bueno", "mucho", "todo", "nada", "algo",
+        "siempre", "nunca", "aqui", "donde", "eres", "estoy", "bien",
+        // French
+        "je", "tu", "il", "elle", "nous", "vous", "ils", "les", "des", "est", "sont", "dans", "pour",
+        "avec", "mais", "pas", "plus", "tout", "tres", "bonjour", "merci", "salut", "oui", "quoi", "faire",
+        "suis", "avoir", "cest", "etre", "chez",
+        // Indonesian / Malay
+        "yang", "dan", "ini", "itu", "tidak", "bisa", "saya", "aku", "kamu", "ada", "untuk", "dengan",
+        "dari", "tapi", "kalau", "mau", "sudah", "belum", "lagi", "aja", "sih", "banget", "makasih", "terima",
+        "kasih", "halo", "apa", "kabar",
+        // Tagalog
+        "ang", "mga", "ito", "yan", "ko", "mo", "siya", "kami", "tayo", "sila", "hindi", "kasi", "naman",
+        "lang", "talaga", "sobra", "salamat", "kamusta", "kumusta", "opo",
+        // Italian
+        "ciao", "grazie", "prego", "sono", "siamo", "cosa", "perche", "tutto", "molto", "bene", "anche",
+        "questo", "quello", "voglio", "posso",
+        // Portuguese
+        "voce", "nao", "sim", "muito", "obrigado", "obrigada", "tudo", "bem", "isso", "agora", "fazer",
+        "tambem", "entao", "mano",
     };
 
     private bool ShouldTranslate(string text)
@@ -249,16 +290,72 @@ public sealed class ChatMonitor : IDisposable
         if (words.Count == 0)
             return false;
 
-        // If most words are clearly common English, skip calling the model
         var englishHits = 0;
-        foreach (var w in words)
+        var foreignHits = 0;
+        foreach (var raw in words)
         {
-            if (CommonEnglishWords.Contains(w))
+            var collapsed = CollapseRepeats(raw);
+            if (ForeignMarkerWords.Contains(raw) || ForeignMarkerWords.Contains(collapsed))
+                foreignHits++;
+            if (CommonEnglishWords.Contains(raw) || CommonEnglishWords.Contains(collapsed))
                 englishHits++;
         }
 
-        var ratio = (double)englishHits / words.Count;
-        return ratio < 0.55;
+        // Unambiguous foreign words win unless clearly outweighed by English
+        if (foreignHits > 0 && foreignHits >= englishHits)
+            return true;
+
+        // 2+ English words or >= 30% English words -> treat as English and skip
+        if (englishHits >= 2 || (double)englishHits / words.Count >= 0.30)
+            return false;
+
+        // Single elongated interjection / laugh / short noise token (e.g. "ooo", "yaaa", "a")
+        if (words.Count == 1 && CollapseRepeats(words[0]).Length <= 2)
+            return false;
+
+        return true;
+    }
+
+    private static string CollapseRepeats(string word)
+    {
+        if (word.Length <= 2) return word;
+        var sb = new StringBuilder(word.Length);
+        char prev = '\0';
+        var run = 0;
+        foreach (var ch in word)
+        {
+            var lower = char.ToLowerInvariant(ch);
+            if (lower == prev)
+            {
+                run++;
+                if (run <= 1) sb.Append(ch); // keep at most 2 consecutive identical letters
+            }
+            else
+            {
+                prev = lower;
+                run = 0;
+                sb.Append(ch);
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static bool HasHighWordOverlap(string original, string translated)
+    {
+        var origWords = ExtractAsciiWords(original);
+        var transWords = ExtractAsciiWords(translated);
+        if (origWords.Count == 0 || transWords.Count == 0)
+            return false;
+
+        var transSet = new HashSet<string>(transWords, StringComparer.OrdinalIgnoreCase);
+        var matches = 0;
+        foreach (var w in origWords)
+        {
+            if (transSet.Contains(w))
+                matches++;
+        }
+
+        return (double)matches / origWords.Count >= 0.50;
     }
 
     private static List<string> ExtractAsciiWords(string text)
