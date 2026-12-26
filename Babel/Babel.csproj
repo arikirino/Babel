@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Authors>ari</Authors>
-    <Version>0.3.4</Version>
+    <Version>0.4.0</Version>
     <Description>Local AI &amp; API chat translator for FFXIV.</Description>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
@@ -11,7 +11,15 @@
     <PluginName>Babel</PluginName>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Content Include="glossaries\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Target Name="CopyToRoot" AfterTargets="Build">
+    <ItemGroup>
+      <GlossaryOutputs Include="$(TargetDir)glossaries\*.json" />
+    </ItemGroup>
     <Copy SourceFiles="$(TargetPath);$(TargetDir)$(AssemblyName).json;$(TargetDir)$(AssemblyName).deps.json" DestinationFolder="$(ProjectDir).." SkipUnchangedFiles="true" Condition="Exists('$(TargetDir)$(AssemblyName).json')" />
+    <Copy SourceFiles="@(GlossaryOutputs)" DestinationFolder="$(ProjectDir)..\glossaries" SkipUnchangedFiles="true" Condition="@(GlossaryOutputs->Count()) &gt; 0" />
   </Target>
 </Project>

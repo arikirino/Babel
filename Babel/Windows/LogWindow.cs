@@ -76,26 +76,37 @@ public sealed class LogWindow : Window
                 config.Save();
             }
 
-            ImGui.SameLine();
+            ImGui.SameLine(0, 8);
+            var replace = config.WindowReplaceOriginal;
+            if (ImGui.Checkbox("Replace", ref replace))
+            {
+                config.WindowReplaceOriginal = replace;
+                config.Save();
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Replace original messages with their translation.");
+
+            ImGui.SameLine(0, 8);
             if (ImGui.SmallButton("Clear"))
                 Clear();
 
-            ImGui.SameLine();
+            ImGui.SameLine(0, 4);
             if (ImGui.SmallButton("Live Chat"))
                 openLiveChat();
 
-            ImGui.SameLine();
+            ImGui.SameLine(0, 4);
             if (ImGui.SmallButton("Settings"))
                 openConfig();
 
-            if (config.BackendMode == BackendMode.ManagedLocal && (localServer.State == LocalServerState.Running || localServer.State == LocalServerState.Starting))
+            if (config.BackendMode == BackendMode.ManagedLocal
+                && (localServer.State == LocalServerState.Running || localServer.State == LocalServerState.Starting))
             {
-                ImGui.SameLine();
+                ImGui.SameLine(0, 4);
                 using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
                 if (ImGui.SmallButton("Stop AI"))
                     localServer.Stop();
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Stop local llama-server runtime and free VRAM.");
+                    ImGui.SetTooltip("Stop local llama-server and free VRAM.");
             }
 
             DrawProgressBarIfBusy(translator);
@@ -121,9 +132,7 @@ public sealed class LogWindow : Window
                 else
                 {
                     for (var i = 0; i < snapshot.Count; i++)
-                    {
                         DrawEntry(snapshot[i], i, config);
-                    }
                 }
 
                 if (scrollToBottom)
@@ -141,13 +150,11 @@ public sealed class LogWindow : Window
         if (count <= 0)
             return;
 
-        // Clean muted status line
         var status = count > 1
             ? $"Translating ({count} queued · {elapsed:0.0}s)  {label}"
             : $"Translating ({elapsed:0.0}s)  {label}";
         ImGui.TextDisabled(status);
 
-        // Thin 3px indeterminate sliding bar using the user's active Dalamud theme accent
         var drawList = ImGui.GetWindowDrawList();
         var pos = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
@@ -155,7 +162,6 @@ public sealed class LogWindow : Window
 
         var trackColor = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.08f));
         var accentVec = ImGui.GetStyle().Colors[(int)ImGuiCol.TitleBgActive];
-        // Brighten slightly so it reads cleanly against dark backgrounds
         var barColor = ImGui.GetColorU32(new Vector4(
             Math.Min(1f, accentVec.X + 0.25f),
             Math.Min(1f, accentVec.Y + 0.25f),
@@ -164,7 +170,6 @@ public sealed class LogWindow : Window
 
         drawList.AddRectFilled(pos, new Vector2(pos.X + width, pos.Y + height), trackColor, 1.5f);
 
-        // Smooth left-to-right gliding segment
         var t = (float)(ImGui.GetTime() * 0.85 % 1.0);
         var segW = MathF.Max(36f, width * 0.28f);
         var startX = pos.X - segW + (width + segW) * t;
@@ -181,7 +186,10 @@ public sealed class LogWindow : Window
     {
         using var _ = ImRaii.PushId(id);
 
-        var showOriginalLine = cfg.WindowShowOriginal && !cfg.WindowOriginalOnHoverOnly && !string.IsNullOrWhiteSpace(entry.OriginalText);
+        var showOriginalLine = !cfg.WindowReplaceOriginal
+            && cfg.WindowShowOriginal
+            && !cfg.WindowOriginalOnHoverOnly
+            && !string.IsNullOrWhiteSpace(entry.OriginalText);
 
         if (cfg.WindowShowTimestamps)
         {
@@ -201,11 +209,9 @@ public sealed class LogWindow : Window
         ImGui.PushTextWrapPos(0f);
         if (showOriginalLine)
         {
-            // Line 1 (wraps cleanly to window width): original message
             ImGui.TextDisabled(entry.OriginalText);
             ImGui.PopTextWrapPos();
 
-            // Line 2 (wraps cleanly to window width): translated message
             if (!cfg.WindowCompactMode)
                 ImGui.Indent(8f);
 
@@ -224,7 +230,6 @@ public sealed class LogWindow : Window
         }
         else
         {
-            // Single-block mode (original hidden or hover-only): translated message inline
             if (!string.IsNullOrEmpty(entry.Error))
             {
                 ImGui.TextColored(new Vector4(0.95f, 0.45f, 0.45f, 1f), $"Error: {entry.Error}");

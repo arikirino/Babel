@@ -17,6 +17,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly Configuration config;
     private readonly LocalServerManager localServer;
+    private readonly GlossaryManager glossary;
+    private readonly LanguageDetector detector;
+    private readonly ChatSender chatSender;
     private readonly TranslationService translator;
     private readonly ChatMonitor chatMonitor;
     private readonly LogWindow logWindow;
@@ -34,14 +37,18 @@ public sealed class Plugin : IDalamudPlugin
         this.pluginInterface = pluginInterface;
         this.commandManager = commandManager;
 
+        var configDir = pluginInterface.GetPluginConfigDirectory();
         config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.Initialize(pluginInterface);
 
-        localServer = new LocalServerManager(config, pluginLog, pluginInterface.GetPluginConfigDirectory());
-        translator = new TranslationService(config, localServer, pluginLog);
+        localServer = new LocalServerManager(config, pluginLog, configDir);
+        glossary = new GlossaryManager(config, pluginLog, configDir);
+        detector = new LanguageDetector(config, glossary);
+        chatSender = new ChatSender(framework, pluginLog);
+        translator = new TranslationService(config, localServer, glossary, pluginLog);
 
         logWindow = new LogWindow(config, translator, localServer, () => configWindow!.IsOpen = true, () => liveChatWindow!.IsOpen = true);
-        liveChatWindow = new LiveChatWindow(config, translator, localServer, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
+        liveChatWindow = new LiveChatWindow(config, translator, localServer, chatSender, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
         chatMonitor = new ChatMonitor(
             config,
             chatGui,
@@ -49,9 +56,10 @@ public sealed class Plugin : IDalamudPlugin
             playerState,
             pluginLog,
             translator,
+            detector,
             entry => logWindow.AddEntry(entry),
             feed => liveChatWindow.AddEntry(feed));
-        configWindow = new ConfigWindow(config, localServer, translator, chatMonitor, logWindow, liveChatWindow);
+        configWindow = new ConfigWindow(config, localServer, glossary, translator, chatMonitor, chatSender, logWindow, liveChatWindow);
 
         windowSystem.AddWindow(configWindow);
         windowSystem.AddWindow(logWindow);
@@ -62,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Babel settings. Subcommands: /babel chat, /babel log, /babel on, /babel off",
+            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel on, /babel off",
         });
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -82,6 +90,10 @@ public sealed class Plugin : IDalamudPlugin
             case "log":
             case "window":
                 logWindow.Toggle();
+                break;
+            case "send":
+            case "compose":
+                configWindow.OpenCompose();
                 break;
             case "on":
                 config.Enabled = true;

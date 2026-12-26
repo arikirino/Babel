@@ -8,6 +8,7 @@ out/
 *.pdb
 /Babel.json
 /Babel.deps.json
+/glossaries/
 
 # Visual Studio / Rider / VS Code
 .vs/
@@ -17,9 +18,9 @@ out/
 *.cache
 
 # Local runtime, models & logs
-models/
-runtime/
-logs/
+/models/
+/runtime/
+/logs/
 *.gguf
 *.log
 

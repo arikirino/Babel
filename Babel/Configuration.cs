@@ -43,14 +43,24 @@ public sealed class Configuration : IPluginConfiguration
 
     // Translation behavior
     public string TargetLanguage { get; set; } = "English";
+    public TranslationTone Tone { get; set; } = TranslationTone.Casual;
     public LanguageFilterMode LanguageFilter { get; set; } = LanguageFilterMode.AllLanguages;
+    public HashSet<string> EnabledSourceLanguages { get; set; } = [];
     public bool OnlyTranslateJapanese { get; set; } = false;
     public bool SkipAsciiOnly { get; set; } = true;
     public bool IncludeFfxivGlossary { get; set; } = true;
+    public HashSet<string> DisabledGlossaryIds { get; set; } = [];
     public bool IgnoreOwnMessages { get; set; } = true;
     public string CustomPrompt { get; set; } = string.Empty;
     public bool EnablePhraseCache { get; set; } = true;
     public int MaxConcurrentRequests { get; set; } = 2;
+
+    // Outgoing type-to-translate
+    public string ComposeTargetLanguage { get; set; } = "Japanese";
+    public string ComposeChannelCommand { get; set; } = "/p";
+    public bool LiveChatShowComposeBar { get; set; } = true;
+    public bool LiveChatAutoScroll { get; set; } = true;
+    public bool LiveChatEchoManual { get; set; } = true;
 
     // Enabled player chat channels (never system messages)
     public HashSet<XivChatType> EnabledChannels { get; set; } =
@@ -71,10 +81,11 @@ public sealed class Configuration : IPluginConfiguration
     public bool EchoShowOriginal { get; set; } = false;
     public ushort EchoColorId { get; set; } = 37; // Soft Sky Blue
 
-    // Output: Dedicated translation window
+    // Output: Dedicated translation window & Live Chat popout
     public bool OutputToWindow { get; set; } = false;
     public bool WindowShowTimestamps { get; set; } = true;
     public bool WindowShowWorld { get; set; } = true;
+    public bool WindowReplaceOriginal { get; set; } = false;
     public bool WindowShowOriginal { get; set; } = true;
     public bool WindowOriginalOnHoverOnly { get; set; } = false;
     public bool WindowCompactMode { get; set; } = false;
@@ -89,6 +100,31 @@ public sealed class Configuration : IPluginConfiguration
     public void Initialize(IDalamudPluginInterface pi)
     {
         pluginInterface = pi;
+        Migrate();
+    }
+
+    public void Migrate()
+    {
+        var changed = false;
+
+        EnabledSourceLanguages ??= [];
+        DisabledGlossaryIds ??= [];
+
+        if (Version < 2)
+        {
+            EnabledSourceLanguages = LanguageFilter switch
+            {
+                LanguageFilterMode.JapaneseOnly => ["ja"],
+                LanguageFilterMode.NonAscii => [.. TranslationOptions.NonAsciiLanguages],
+                _ => [.. TranslationOptions.DefaultForeignLanguages],
+            };
+            Tone = TranslationTone.Casual;
+            Version = 2;
+            changed = true;
+        }
+
+        if (changed)
+            Save();
     }
 
     public void Save()
