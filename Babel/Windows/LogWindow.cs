@@ -106,7 +106,7 @@ public sealed class LogWindow : Window
                 if (ImGui.SmallButton("Stop AI"))
                     localServer.Stop();
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Stop local llama-server and free VRAM.");
+                    ImGui.SetTooltip("Stop the local AI and free GPU memory.");
             }
 
             DrawProgressBarIfBusy(translator);

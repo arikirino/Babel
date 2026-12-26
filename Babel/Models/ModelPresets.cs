@@ -13,6 +13,7 @@ public sealed record LocalModelPreset(
     string Id,
     string Label,
     string VramLabel,
+    string DownloadSizeLabel,
     string FileName,
     string DownloadUrl,
     string Note,
@@ -42,49 +43,54 @@ public static class ModelPresets
     [
         new(
             "hymt-q4",
-            "HY-MT1.5-1.8B (Q4_K_M) — Balanced [Recommended]",
+            "HY-MT 1.8B (Balanced, Recommended)",
             "~1.5 GB VRAM",
+            "~1.1 GB",
             "HY-MT1.5-1.8B.Q4_K_M.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q4_K_M.gguf",
-            "Best value. Purpose-built translation model, fast and accurate for JP -> EN."),
+            "Best all-around pick. Fast and accurate for game chat."),
         new(
             "hymt-q6",
-            "HY-MT1.5-1.8B (Q6_K) — Quality",
+            "HY-MT 1.8B (Quality)",
             "~2.0 GB VRAM",
+            "~1.5 GB",
             "HY-MT1.5-1.8B.Q6_K.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q6_K.gguf",
-            "Best quality under 2 GB VRAM. Preserves casual & keigo nuance well."),
+            "Better tone and nuance if you have 2 GB VRAM to spare."),
         new(
             "hymt-q3",
-            "HY-MT1.5-1.8B (Q3_K_S) — Light",
+            "HY-MT 1.8B (Light)",
             "~1.0 GB VRAM",
+            "~0.9 GB",
             "HY-MT1.5-1.8B.Q3_K_S.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q3_K_S.gguf",
-            "Fallback for tight VRAM. Fine for short phrases, weaker on long sentences."),
+            "Lowest VRAM use. Fine for short chat lines."),
         new(
             "hymt-q8",
-            "HY-MT1.5-1.8B (Q8_0) — High",
+            "HY-MT 1.8B (High)",
             "~2.3 GB VRAM",
+            "~1.9 GB",
             "HY-MT1.5-1.8B.Q8_0.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q8_0.gguf",
-            "Near-lossless quantization if you have just over 2 GB VRAM to spare."),
+            "Highest quality HY-MT option if you have over 2 GB VRAM free."),
         new(
             "qwen25-1.5b-q4",
-            "Qwen2.5-1.5B-Instruct (Q4_K_M) — Generalist",
+            "Qwen 2.5 1.5B (General)",
             "~1.5 GB VRAM",
+            "~1.1 GB",
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "General-purpose small LLM alternative with strong CJK vocabulary.",
+            "General small AI model alternative that handles JP and CN well.",
             IsHyMt: false),
     ];
 
     public static readonly IReadOnlyList<ApiProviderPreset> ApiProviders =
     [
         new("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "sk-..."),
-        new("gemini", "Google Gemini (OpenAI-compat)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash-lite", "AIza..."),
+        new("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash-lite", "AIza..."),
         new("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "sk-..."),
         new("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.5-flash-lite", "sk-or-..."),
-        new("custom", "Custom OpenAI-Compatible", "https://your-endpoint/v1", "model-name", "API key"),
+        new("custom", "Custom (OpenAI-compatible)", "https://your-endpoint/v1", "model-name", "API key"),
     ];
 
     public static readonly IReadOnlyList<ChatChannelOption> PlayerChannels =

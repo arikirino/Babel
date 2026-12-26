@@ -33,10 +33,10 @@ public static class TranslationOptions
 {
     public static readonly IReadOnlyList<ToneOption> Tones =
     [
-        new(TranslationTone.Casual, "Casual (in-game)", "Relaxed gamer chat. Uses contractions and natural phrasing instead of stiff textbook text."),
-        new(TranslationTone.Friendly, "Friendly", "Warm and approachable. Good for PF groups, FC chat, and sprouts."),
-        new(TranslationTone.Polite, "Polite / Keigo", "Respectful and clean phrasing. Good for JP PF posts or tells."),
-        new(TranslationTone.Raid, "Raid shorthand", "Short callout style with common abbreviations (tb, mit, kb, spread, stack)."),
+        new(TranslationTone.Casual, "Casual (in-game)", "Relaxed chat style. Sounds like normal players instead of a textbook."),
+        new(TranslationTone.Friendly, "Friendly", "Warm and easygoing. Good for PF, FC chat, and new players."),
+        new(TranslationTone.Polite, "Polite / Keigo", "Respectful and clean. Good for JP Party Finder or tells."),
+        new(TranslationTone.Raid, "Raid shorthand", "Short callouts with common terms (tb, mit, kb, spread, stack)."),
         new(TranslationTone.Literal, "Direct / Literal", "Stays closer to the original wording without adding slang."),
     ];
 

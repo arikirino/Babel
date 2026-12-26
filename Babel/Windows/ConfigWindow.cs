@@ -181,7 +181,7 @@ public sealed class ConfigWindow : Window
                 if (ImGui.SmallButton("Stop"))
                     localServer.Stop();
             }
-            Tooltip("Close llama-server.exe and free VRAM.");
+            Tooltip("Stop the local AI and free GPU memory.");
         }
 
         const float btnW = 78f;
@@ -220,8 +220,40 @@ public sealed class ConfigWindow : Window
 
     private void DrawTranslatePage()
     {
+        if (config.BackendMode == BackendMode.ManagedLocal && (!localServer.HasRuntime || !localServer.HasActiveModel()))
+        {
+            var preset = ModelPresets.GetLocalPreset(config.SelectedLocalPresetId);
+            using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.14f, 0.11f, 0.22f, 0.85f)))
+            using (var banner = ImRaii.Child("##SetupBanner", new Vector2(-1, localServer.IsDownloading ? 76f : 56f), true))
+            {
+                if (banner.Success)
+                {
+                    if (localServer.IsDownloading)
+                    {
+                        ImGui.TextColored(Amber, "Setting up local AI...");
+                        ImGui.ProgressBar(localServer.DownloadProgress, new Vector2(-80, 0), localServer.DownloadLabel);
+                        ImGui.SameLine();
+                        if (ImGui.Button("Cancel", new Vector2(-1, 0)))
+                            localServer.CancelDownload();
+                    }
+                    else
+                    {
+                        ImGui.AlignTextToFramePadding();
+                        ImGui.TextColored(Amber, $"Local AI needs a one-time download ({preset.VramLabel}, {preset.DownloadSizeLabel}).");
+                        ImGui.SameLine(0, 10);
+                        if (ImGui.Button("Set up now"))
+                            _ = localServer.SetupAndStartAsync(preset);
+                        ImGui.SameLine(0, 6);
+                        if (ImGui.Button("Model settings"))
+                            activePage = NavPage.Model;
+                    }
+                }
+            }
+            ImGui.Spacing();
+        }
+
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Type to translate");
+        ImGui.TextUnformatted("Translate a reply");
         ImGui.Separator();
         ImGui.Spacing();
 
@@ -239,7 +271,7 @@ public sealed class ConfigWindow : Window
                     config.Save();
                 }
 
-                FormRow("Style", "Tone for both incoming and outgoing translations.");
+                FormRow("Style", "Tone used for both incoming and outgoing chat.");
                 DrawToneCombo("##ComposeTone");
             }
         }
@@ -277,7 +309,7 @@ public sealed class ConfigWindow : Window
             if (ImGui.Button(isChecking ? "Checking..." : "Check", new Vector2(78, 0)))
                 StartBackCheck();
         }
-        Tooltip($"Translate the output back to {config.TargetLanguage} to double-check meaning.");
+        Tooltip($"Translate the result back into {config.TargetLanguage} to check the meaning.");
 
         ImGui.SameLine(0, 6);
         if (ImGui.Button("Clear", new Vector2(62, 0)))
@@ -311,7 +343,7 @@ public sealed class ConfigWindow : Window
                         ImGui.Spacing();
                         ImGui.Separator();
                         ImGui.PushTextWrapPos(0f);
-                        ImGui.TextDisabled($"Back-check: {composeCheckOutput}");
+                        ImGui.TextDisabled($"Meaning check: {composeCheckOutput}");
                         ImGui.PopTextWrapPos();
                     }
                 }
@@ -330,14 +362,14 @@ public sealed class ConfigWindow : Window
 
             ImGui.SameLine(0, 6);
             var cmd = config.ComposeChannelCommand;
-            if (ImGui.Button("Copy w/ cmd", new Vector2(96, 0)))
+            if (ImGui.Button("Copy + cmd", new Vector2(96, 0)))
             {
                 var line = ChatSender.FormatOutgoingLine(cmd, composeOutput);
                 ImGui.SetClipboardText(line);
                 composeStatus = "Copied with command.";
                 composeStatusIsError = false;
             }
-            Tooltip("Copy with the selected chat prefix (e.g. /p ...).");
+            Tooltip("Copy with the chat command prefix (for example /p ...).");
 
             ImGui.SameLine(0, 10);
             ImGui.SetNextItemWidth(120f);
@@ -415,14 +447,14 @@ public sealed class ConfigWindow : Window
 
     private void DrawLanguagesPage()
     {
-        if (ImGui.CollapsingHeader("Detection & Style", ImGuiTreeNodeFlags.DefaultOpen))
+        if (ImGui.CollapsingHeader("Languages & Style", ImGuiTreeNodeFlags.DefaultOpen))
         {
             ImGui.Indent(8f);
             using (var table = BeginFormTable("##LangTable", 130f))
             {
                 if (table.Success)
                 {
-                    FormRow("Read in", "Language incoming chat gets translated into.");
+                    FormRow("Translate to", "Language you want to read incoming chat in.");
                     if (!customIncomingTarget)
                     {
                         var target = config.TargetLanguage;
@@ -451,10 +483,10 @@ public sealed class ConfigWindow : Window
                             customIncomingTarget = false;
                     }
 
-                    FormRow("Auto-detect", "Pick which languages trigger automatic translation.");
+                    FormRow("Translate from", "Languages that get translated automatically.");
                     DrawSourceLanguageSelector();
 
-                    FormRow("Style", "Default is casual in-game chat. Applies to incoming and outgoing text.");
+                    FormRow("Style", "Default is casual in-game chat. Used for incoming and outgoing text.");
                     DrawToneCombo("##GlobalTone");
                 }
             }
@@ -474,7 +506,7 @@ public sealed class ConfigWindow : Window
                 glossary.BumpRevision();
                 translator.ClearCache();
             }
-            Tooltip("Only injects terms that actually appear in the message, keeping prompts small and fast.");
+            Tooltip("Uses FFXIV raid, job, and slang terms when they appear in chat.");
 
             using (ImRaii.Disabled(!config.IncludeFfxivGlossary))
             {
@@ -691,7 +723,7 @@ public sealed class ConfigWindow : Window
             config.IgnoreOwnMessages = ignoreSelf;
             config.Save();
         }
-        Tooltip("Skips auto-translating lines sent by your character. Manual T in Live Chat still works.");
+        Tooltip("Skip messages you send. You can still click T in Live Chat.");
 
         ImGui.SameLine(0, 14);
         if (ImGui.SmallButton("All channels"))
@@ -829,8 +861,8 @@ public sealed class ConfigWindow : Window
                     GridRowCheck("Show @World", config.WindowShowWorld, v => config.WindowShowWorld = v);
                     GridRowCheck("Compact spacing", config.WindowCompactMode, v => config.WindowCompactMode = v);
                     GridRowCheck("Auto-scroll", config.WindowAutoScroll, v => config.WindowAutoScroll = v);
-                    GridRowCheck("Click-through (Log)", config.WindowClickThrough, v => config.WindowClickThrough = v, "Makes Log window non-interactive.");
-                    GridRowCheck("Type bar (Live Chat)", config.LiveChatShowComposeBar, v => config.LiveChatShowComposeBar = v, "Show the quick translate input at the bottom of Live Chat.");
+                    GridRowCheck("Click-through (Log)", config.WindowClickThrough, v => config.WindowClickThrough = v, "Clicks pass through the Log window.");
+                    GridRowCheck("Reply bar (Live Chat)", config.LiveChatShowComposeBar, v => config.LiveChatShowComposeBar = v, "Show the reply box at the bottom of Live Chat.");
                 }
             }
 
@@ -925,10 +957,10 @@ public sealed class ConfigWindow : Window
         {
             if (table.Success)
             {
-                FormRow("Backend");
+                FormRow("Translator", "Choose how Babel runs translations.");
                 var mode = (int)config.BackendMode;
                 ImGui.SetNextItemWidth(-1);
-                if (ImGui.Combo("##BackendMode", ref mode, "Local AI (managed llama.cpp)\0External local (Ollama / LM Studio)\0API key (OpenAI / Gemini / DeepSeek)\0"))
+                if (ImGui.Combo("##BackendMode", ref mode, "Built-in local AI (recommended)\0Other local app (Ollama / LM Studio)\0Cloud API key (OpenAI / Gemini / DeepSeek)\0"))
                 {
                     config.BackendMode = (BackendMode)mode;
                     config.Save();
@@ -962,7 +994,7 @@ public sealed class ConfigWindow : Window
         {
             if (table.Success)
             {
-                FormRow("Model", currentPreset.Note);
+                FormRow("AI Model", currentPreset.Note);
                 ImGui.SetNextItemWidth(-1);
                 using var combo = ImRaii.Combo("##ModelPreset", $"{currentPreset.Label}  ({currentPreset.VramLabel})");
                 if (combo.Success)
@@ -971,7 +1003,7 @@ public sealed class ConfigWindow : Window
                     {
                         var selected = preset.Id == config.SelectedLocalPresetId;
                         var installedTag = localServer.HasPresetModel(preset) ? " [Downloaded]" : string.Empty;
-                        if (ImGui.Selectable($"{preset.Label}  ({preset.VramLabel}){installedTag}", selected))
+                        if (ImGui.Selectable($"{preset.Label}  -  {preset.VramLabel}{installedTag}", selected))
                         {
                             if (config.SelectedLocalPresetId != preset.Id)
                             {
@@ -989,7 +1021,7 @@ public sealed class ConfigWindow : Window
                                 }
                             }
                         }
-                        Tooltip(preset.Note);
+                        Tooltip($"{preset.VramLabel}, {preset.DownloadSizeLabel} download. {preset.Note}");
                         if (selected)
                             ImGui.SetItemDefaultFocus();
                     }
@@ -997,7 +1029,24 @@ public sealed class ConfigWindow : Window
             }
         }
 
+        ImGui.PushTextWrapPos(0f);
+        ImGui.TextColored(Blue, $"{currentPreset.VramLabel}");
+        ImGui.SameLine(0, 8);
+        ImGui.TextDisabled($"({currentPreset.DownloadSizeLabel} download)  {currentPreset.Note}");
+        ImGui.PopTextWrapPos();
+
         ImGui.Spacing();
+
+        if (!localServer.HasRuntime || !localServer.HasActiveModel())
+        {
+            using (ImRaii.Disabled(localServer.IsDownloading))
+            {
+                if (ImGui.Button("Download & start (one-click)", new Vector2(210, 0)))
+                    _ = localServer.SetupAndStartAsync(currentPreset);
+            }
+            Tooltip("Downloads everything Babel needs automatically. No other apps required.");
+            ImGui.Spacing();
+        }
 
         using (var table = ImRaii.Table("##LocalSetupTable", 3, ImGuiTableFlags.SizingStretchProp))
         {
@@ -1010,25 +1059,26 @@ public sealed class ConfigWindow : Window
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted("Runtime");
+                ImGui.TextUnformatted("AI engine");
+                Tooltip("Small local engine managed by Babel. No external install needed.");
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(localServer.HasRuntime ? Green : Amber, localServer.HasRuntime ? "llama-server.exe (Vulkan)" : "Not downloaded");
+                ImGui.TextColored(localServer.HasRuntime ? Green : Amber, localServer.RuntimeModeLabel);
                 ImGui.TableNextColumn();
                 using (ImRaii.Disabled(localServer.IsDownloading))
                 {
-                    if (ImGui.Button(localServer.HasRuntime ? "Update runtime" : "Download runtime", new Vector2(-1, 0)))
+                    if (ImGui.Button(localServer.HasRuntime ? "Update engine" : "Download engine", new Vector2(-1, 0)))
                         _ = localServer.DownloadRuntimeAsync();
                 }
 
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextUnformatted("Weights");
+                ImGui.TextUnformatted("Model file");
                 ImGui.TableNextColumn();
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextColored(localServer.HasActiveModel() ? Green : Amber,
-                    localServer.HasActiveModel() ? Path.GetFileName(localServer.GetActiveModelPath()) : $"{currentPreset.FileName} missing");
+                    localServer.HasActiveModel() ? Path.GetFileName(localServer.GetActiveModelPath()) : $"Not downloaded ({currentPreset.DownloadSizeLabel})");
                 ImGui.TableNextColumn();
                 using (ImRaii.Disabled(localServer.IsDownloading))
                 {
@@ -1079,7 +1129,7 @@ public sealed class ConfigWindow : Window
         {
             if (isRunning)
             {
-                if (ImGui.Button("Stop server", new Vector2(106, 0)))
+                if (ImGui.Button("Stop AI", new Vector2(106, 0)))
                     localServer.Stop();
                 ImGui.SameLine(0, 6);
                 if (ImGui.Button(modelMismatch ? "Load selected" : "Restart", new Vector2(114, 0)))
@@ -1090,7 +1140,7 @@ public sealed class ConfigWindow : Window
             }
             else
             {
-                if (ImGui.Button(isStarting ? "Starting..." : "Start server", new Vector2(114, 0)))
+                if (ImGui.Button(isStarting ? "Starting..." : "Start AI", new Vector2(114, 0)))
                 {
                     translator.ClearCache();
                     _ = localServer.StartAsync();
@@ -1115,7 +1165,7 @@ public sealed class ConfigWindow : Window
             ImGui.Indent(8f);
             if (downloadedModels.Count == 0)
             {
-                ImGui.TextDisabled("No GGUF models downloaded.");
+                ImGui.TextDisabled("No models downloaded yet.");
             }
             else
             {
@@ -1147,7 +1197,7 @@ public sealed class ConfigWindow : Window
             ImGui.Spacing();
         }
 
-        if (ImGui.CollapsingHeader("Advanced Local Settings"))
+        if (ImGui.CollapsingHeader("Advanced"))
         {
             ImGui.Indent(8f);
             using (var table = BeginFormTable("##AdvLocal", 120f))
@@ -1163,7 +1213,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("GPU layers", "99 = full GPU, 0 = CPU only.");
+                    FormRow("GPU layers", "99 uses your GPU (fastest). Set to 0 to run on CPU only.");
                     var ngl = config.GpuLayers;
                     ImGui.SetNextItemWidth(120f);
                     if (ImGui.InputInt("##GpuLayers", ref ngl))
@@ -1172,7 +1222,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Context size", "Lower values (1024) save VRAM for short chat lines.");
+                    FormRow("Context size", "Lower values (1024) use less VRAM.");
                     var ctx = config.ContextSize;
                     ImGui.SetNextItemWidth(120f);
                     if (ImGui.InputInt("##CtxSize", ref ctx, 256))
@@ -1181,10 +1231,10 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Custom .gguf", "Optional file path; overrides the selected preset.");
+                    FormRow("Custom model", "Optional .gguf file path. Overrides the model picked above.");
                     var customPath = config.CustomGgufPath;
                     ImGui.SetNextItemWidth(-1);
-                    if (ImGui.InputTextWithHint("##CustomGguf", "Leave empty to use preset", ref customPath, 512))
+                    if (ImGui.InputTextWithHint("##CustomGguf", "Leave empty to use selected model", ref customPath, 512))
                     {
                         config.CustomGgufPath = customPath;
                         config.Save();
@@ -1338,6 +1388,12 @@ public sealed class ConfigWindow : Window
     {
         if (config.BackendMode == BackendMode.ManagedLocal)
         {
+            if (localServer.IsDownloading)
+                return (Amber, "Downloading...");
+
+            if (!localServer.HasRuntime || !localServer.HasActiveModel())
+                return (Amber, "Needs setup");
+
             return localServer.State switch
             {
                 LocalServerState.Running => (Green, localServer.StatusMessage),
@@ -1352,7 +1408,7 @@ public sealed class ConfigWindow : Window
 
         return !string.IsNullOrWhiteSpace(config.ApiKey)
             ? (Green, $"API: {config.ApiModel}")
-            : (Amber, "API key empty");
+            : (Amber, "Add an API key");
     }
 
     private string BuildEchoPreviewText()

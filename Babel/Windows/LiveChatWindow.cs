@@ -35,7 +35,7 @@ public sealed class LiveChatWindow : Window
         ChatSender chatSender,
         Action<ChatFeedEntry, bool> translateEntry,
         Action openConfig)
-        : base("Babel — Live Chat###BabelLiveChatWindow")
+        : base("Babel - Live Chat###BabelLiveChatWindow")
     {
         this.config = config;
         this.translator = translator;
@@ -198,7 +198,7 @@ public sealed class LiveChatWindow : Window
             if (ImGui.SmallButton("Stop AI"))
                 localServer.Stop();
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Stop local llama-server and free VRAM.");
+                ImGui.SetTooltip("Stop the local AI and free GPU memory.");
         }
     }
 

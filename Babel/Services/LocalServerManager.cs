@@ -37,6 +37,10 @@ public sealed class LocalServerManager : IDisposable
 
     public string RuntimeExePath => Path.Combine(runtimeDir, "llama-server.exe");
     public bool HasRuntime => File.Exists(RuntimeExePath);
+    public bool HasVulkanDriver => File.Exists(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"));
+    public string RuntimeModeLabel => HasRuntime
+        ? (File.Exists(Path.Combine(runtimeDir, "ggml-vulkan.dll")) ? "Ready (Vulkan GPU)" : "Ready (CPU)")
+        : "Not downloaded";
     public string ModelsDirectory => modelsDir;
 
     public LocalServerManager(Configuration config, IPluginLog log, string configDirectory)
@@ -51,7 +55,7 @@ public sealed class LocalServerManager : IDisposable
         Directory.CreateDirectory(modelsDir);
 
         http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Babel-FFXIV-Plugin/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Babel-FFXIV-Plugin");
     }
 
     public string GetActiveModelPath()
@@ -133,6 +137,27 @@ public sealed class LocalServerManager : IDisposable
 
     public string GetBaseUrl() => $"http://127.0.0.1:{config.LocalPort}/v1";
 
+    public async Task SetupAndStartAsync(LocalModelPreset preset)
+    {
+        if (IsDownloading) return;
+
+        if (!HasRuntime)
+        {
+            await DownloadRuntimeAsync();
+            if (!HasRuntime)
+                return;
+        }
+
+        if (!HasActiveModel())
+        {
+            await DownloadModelAsync(preset);
+            if (!HasActiveModel())
+                return;
+        }
+
+        await StartAsync();
+    }
+
     public async Task DownloadRuntimeAsync()
     {
         if (IsDownloading) return;
@@ -141,45 +166,23 @@ public sealed class LocalServerManager : IDisposable
 
         IsDownloading = true;
         DownloadProgress = 0f;
-        DownloadLabel = "Checking latest llama.cpp release...";
+        DownloadLabel = "Checking for local AI engine...";
 
         try
         {
-            using var resp = await http.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", ct);
-            resp.EnsureSuccessStatusCode();
-            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            var preferVulkan = HasVulkanDriver;
+            var preferredSuffix = preferVulkan ? "bin-win-vulkan-x64.zip" : "bin-win-cpu-x64.zip";
+            var fallbackSuffix = "bin-win-cpu-x64.zip";
 
-            string? assetUrl = null;
-            string? assetName = null;
-
-            foreach (var release in doc.RootElement.EnumerateArray())
-            {
-                if (!release.TryGetProperty("assets", out var assets))
-                    continue;
-
-                foreach (var asset in assets.EnumerateArray())
-                {
-                    var name = asset.GetProperty("name").GetString() ?? string.Empty;
-                    if (name.EndsWith("bin-win-vulkan-x64.zip", StringComparison.OrdinalIgnoreCase))
-                    {
-                        assetUrl = asset.GetProperty("browser_download_url").GetString();
-                        assetName = name;
-                        break;
-                    }
-                }
-
-                if (!string.IsNullOrEmpty(assetUrl))
-                    break;
-            }
+            var (assetUrl, assetName) = await FindLlamaReleaseAssetAsync(preferredSuffix, fallbackSuffix, ct);
 
             if (string.IsNullOrEmpty(assetUrl) || string.IsNullOrEmpty(assetName))
-                throw new InvalidOperationException("Could not find Windows Vulkan zip in recent llama.cpp releases.");
+                throw new InvalidOperationException("Could not find a Windows build in recent llama.cpp releases.");
 
             var zipPath = Path.Combine(baseDir, assetName);
             await DownloadFileWithProgressAsync(assetUrl, zipPath, $"Downloading {assetName}", ct);
 
-            DownloadLabel = "Extracting llama-server...";
+            DownloadLabel = "Unpacking AI engine...";
             Stop();
 
             // Clean old runtime files before extracting
@@ -206,11 +209,11 @@ public sealed class LocalServerManager : IDisposable
             try { File.Delete(zipPath); } catch { /* ignore */ }
 
             if (!HasRuntime)
-                throw new InvalidOperationException("llama-server.exe was not found inside the downloaded archive.");
+                throw new InvalidOperationException("AI engine file was missing from the download.");
 
-            StatusMessage = "Runtime installed";
-            DownloadLabel = "Runtime ready";
-            log.Info("Downloaded llama-server runtime successfully.");
+            StatusMessage = "AI engine ready";
+            DownloadLabel = "AI engine ready";
+            log.Info($"Downloaded llama-server runtime ({assetName}) successfully.");
         }
         catch (OperationCanceledException)
         {
@@ -219,7 +222,7 @@ public sealed class LocalServerManager : IDisposable
         catch (Exception ex)
         {
             log.Error(ex, "Failed to download llama-server runtime.");
-            StatusMessage = $"Runtime download failed: {ex.Message}";
+            StatusMessage = $"Download failed: {ex.Message}";
             DownloadLabel = StatusMessage;
         }
         finally
@@ -228,6 +231,38 @@ public sealed class LocalServerManager : IDisposable
             downloadCts?.Dispose();
             downloadCts = null;
         }
+    }
+
+    private async Task<(string? Url, string? Name)> FindLlamaReleaseAssetAsync(string preferredSuffix, string fallbackSuffix, CancellationToken ct)
+    {
+        using var resp = await http.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", ct);
+        resp.EnsureSuccessStatusCode();
+        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+
+        string? fallbackUrl = null;
+        string? fallbackName = null;
+
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (!release.TryGetProperty("assets", out var assets))
+                continue;
+
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.GetProperty("name").GetString() ?? string.Empty;
+                if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
+                    return (asset.GetProperty("browser_download_url").GetString(), name);
+
+                if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    fallbackUrl = asset.GetProperty("browser_download_url").GetString();
+                    fallbackName = name;
+                }
+            }
+        }
+
+        return (fallbackUrl, fallbackName);
     }
 
     public async Task DownloadModelAsync(LocalModelPreset preset)
@@ -294,7 +329,7 @@ public sealed class LocalServerManager : IDisposable
         if (!HasRuntime)
         {
             State = LocalServerState.Error;
-            StatusMessage = "llama-server.exe not installed yet.";
+            StatusMessage = "AI engine not downloaded yet.";
             return false;
         }
 
@@ -302,18 +337,33 @@ public sealed class LocalServerManager : IDisposable
         if (!File.Exists(modelPath))
         {
             State = LocalServerState.Error;
-            StatusMessage = "Selected GGUF model not downloaded yet.";
+            StatusMessage = "Selected model not downloaded yet.";
             return false;
         }
 
+        var requestedGpuLayers = Math.Clamp(config.GpuLayers, 0, 99);
+        var started = await TryStartWithGpuLayersAsync(modelPath, requestedGpuLayers);
+        if (!started && requestedGpuLayers > 0)
+        {
+            log.Warning("GPU start failed; retrying on CPU only.");
+            StatusMessage = "GPU failed, retrying on CPU...";
+            started = await TryStartWithGpuLayersAsync(modelPath, 0);
+        }
+
+        return started;
+    }
+
+    private async Task<bool> TryStartWithGpuLayersAsync(string modelPath, int gpuLayers)
+    {
         State = LocalServerState.Starting;
-        StatusMessage = "Starting local server...";
+        StatusMessage = gpuLayers == 0 ? "Starting local AI (CPU)..." : "Starting local AI...";
 
         try
         {
             StopProcessOnly();
+            KillOrphanedRuntimeProcesses();
 
-            var args = $"-m \"{modelPath}\" --host 127.0.0.1 --port {config.LocalPort} -c {Math.Clamp(config.ContextSize, 512, 4096)} -ngl {Math.Clamp(config.GpuLayers, 0, 99)} --no-webui";
+            var args = $"-m \"{modelPath}\" --host 127.0.0.1 --port {config.LocalPort} -c {Math.Clamp(config.ContextSize, 512, 4096)} -ngl {gpuLayers} --no-webui";
             var psi = new ProcessStartInfo
             {
                 FileName = RuntimeExePath,
@@ -337,12 +387,12 @@ public sealed class LocalServerManager : IDisposable
                 if (State == LocalServerState.Running)
                 {
                     State = LocalServerState.Stopped;
-                    StatusMessage = "Server exited";
+                    StatusMessage = "Stopped";
                 }
             };
 
             if (!proc.Start())
-                throw new InvalidOperationException("Failed to start llama-server.exe");
+                throw new InvalidOperationException("Could not start the local AI engine.");
 
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
@@ -356,7 +406,7 @@ public sealed class LocalServerManager : IDisposable
             for (var i = 0; i < 60; i++)
             {
                 if (proc.HasExited)
-                    throw new InvalidOperationException($"llama-server exited early (code {proc.ExitCode}).");
+                    throw new InvalidOperationException($"Local AI stopped early (code {proc.ExitCode}).");
 
                 try
                 {
@@ -365,8 +415,9 @@ public sealed class LocalServerManager : IDisposable
                     {
                         State = LocalServerState.Running;
                         LoadedModelPath = modelPath;
-                        StatusMessage = $"Running on :{config.LocalPort} ({Path.GetFileName(modelPath)})";
-                        log.Info($"Local llama-server ready on port {config.LocalPort} with {Path.GetFileName(modelPath)}.");
+                        var modeTag = gpuLayers == 0 ? "CPU" : "GPU";
+                        StatusMessage = $"Running ({modeTag})";
+                        log.Info($"Local llama-server ready on port {config.LocalPort} ({modeTag}) with {Path.GetFileName(modelPath)}.");
                         return true;
                     }
                 }
@@ -380,7 +431,7 @@ public sealed class LocalServerManager : IDisposable
 
             StopProcessOnly();
             State = LocalServerState.Error;
-            StatusMessage = "Timed out waiting for llama-server to load model.";
+            StatusMessage = "Timed out waiting for local AI to load.";
             return false;
         }
         catch (Exception ex)

@@ -133,9 +133,13 @@ public sealed partial class TranslationService : IDisposable
                     if (!started)
                         return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, localServer.StatusMessage);
                 }
+                else if (!localServer.HasRuntime || !localServer.HasActiveModel())
+                {
+                    return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI needs setup first (open Settings > Model).");
+                }
                 else
                 {
-                    return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local server is not running.");
+                    return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI is stopped.");
                 }
             }
 
@@ -264,7 +268,7 @@ public sealed partial class TranslationService : IDisposable
             : "Translate";
 
         var sys = $"You translate Final Fantasy XIV player chat into {target}. " +
-                  $"{sameRule} it and output ONLY the translation—no quotes, notes, or explanations. " +
+                  $"{sameRule} it and output ONLY the translation, with no quotes, notes, or explanations. " +
                   styleHint;
 
         if (!string.IsNullOrEmpty(glossaryHint))
@@ -308,7 +312,7 @@ public sealed partial class TranslationService : IDisposable
 
         return tone switch
         {
-            TranslationTone.Casual => "Style: natural, casual in-game MMO chat—use contractions, relaxed phrasing, and everyday gamer tone (keep jokes/laughter natural like 'lol'). Never sound formal, stiff, or textbook.",
+            TranslationTone.Casual => "Style: natural, casual in-game MMO chat. Use contractions, relaxed phrasing, and everyday gamer tone (keep jokes/laughter natural like 'lol'). Never sound formal, stiff, or textbook.",
             TranslationTone.Friendly => "Style: warm, friendly, approachable in-game chat (polite without sounding stiff or corporate).",
             TranslationTone.Polite => "Style: courteous, polite phrasing while staying natural.",
             TranslationTone.Raid => "Style: ultra-concise raid callout shorthand (e.g. tb, mit, kb, spread, stack, invuln, swap, pf), no fluff.",
