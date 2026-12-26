@@ -124,7 +124,7 @@ public sealed class ConfigWindow : Window
 
         const float sidebarWidth = 132f;
 
-        using (var sidebar = ImRaii.Child("##BabelSidebar", new Vector2(sidebarWidth, -1), true))
+        using (var sidebar = ImRaii.Child("##BabelSidebar", new Vector2(sidebarWidth, 0), true))
         {
             if (sidebar.Success)
                 DrawSidebar();
@@ -132,7 +132,7 @@ public sealed class ConfigWindow : Window
 
         ImGui.SameLine(0, 10f);
 
-        using (var content = ImRaii.Child("##BabelContent", new Vector2(-1, -1), false))
+        using (var content = ImRaii.Child("##BabelContent", Vector2.Zero, false))
         {
             if (content.Success)
             {
@@ -206,7 +206,7 @@ public sealed class ConfigWindow : Window
         foreach (var (page, label, sepAfter) in NavItems)
         {
             var selected = activePage == page;
-            if (ImGui.Selectable(label, selected, ImGuiSelectableFlags.None, new Vector2(-1, 26f)))
+            if (ImGui.Selectable(label, selected, ImGuiSelectableFlags.None, new Vector2(0, 26f)))
                 activePage = page;
 
             if (sepAfter)
