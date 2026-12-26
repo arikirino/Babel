@@ -1,8 +1,8 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Authors>ari</Authors>
-    <Version>0.4.4</Version>
-    <Description>Local AI &amp; API chat translator for FFXIV.</Description>
+    <Version>0.4.5</Version>
+    <Description>Local AI and API chat translator for FFXIV.</Description>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

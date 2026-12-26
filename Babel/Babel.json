@@ -3,7 +3,7 @@
   "Name": "Babel",
   "InternalName": "Babel",
   "Punchline": "Translate FFXIV chat locally or with an API key.",
-  "Description": "Translates player chat (Say, Party, FC, CWLS, Tells, etc.) using a small local AI model or your own API key, plus a type-to-translate box for replying back. Comes with JP & CN raid/chat glossaries and casual tone modes.",
+  "Description": "Translates player chat (Say, Party, FC, CWLS, Tells, and more) using a small local AI model or your own API key, with a reply box for translating back. Includes JP and CN FFXIV glossaries and casual tone options.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/arikirino/Babel",
   "Tags": [
@@ -15,5 +15,5 @@
     "local-ai",
     "utility"
   ],
-  "IconUrl": ""
+  "IconUrl": "https://raw.githubusercontent.com/arikirino/Babel/main/assets/icon.png"
 }
