@@ -201,6 +201,15 @@ public sealed partial class TranslationService : IDisposable
             if (string.IsNullOrWhiteSpace(translated))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Model returned empty text.");
 
+            var targetCode = TranslationOptions.NormalizeTargetCode(target);
+            if (!string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase))
+            {
+                if (targetCode == "zh-hant")
+                    translated = ChineseScriptConverter.ToTraditional(translated);
+                else if (targetCode == "zh-hans")
+                    translated = ChineseScriptConverter.ToSimplified(translated);
+            }
+
             if (config.EnablePhraseCache)
             {
                 if (cache.Count >= 500)
@@ -303,24 +312,36 @@ public sealed partial class TranslationService : IDisposable
 
         if (isChineseTarget)
         {
+            var isTrad = targetCode == "zh-hant";
+
             if (glossaryPairs.Count > 0)
             {
-                sb.AppendLine("参考下面的翻译：");
+                sb.AppendLine(isTrad ? "參考下面的翻譯：" : "参考下面的翻译：");
                 foreach (var (src, dst) in glossaryPairs)
-                    sb.AppendLine($"{src} 翻译成 {dst}");
+                    sb.AppendLine(isTrad ? $"{src} 翻譯成 {dst}" : $"{src} 翻译成 {dst}");
             }
 
-            var zhName = targetCode == "zh-hant" ? "繁体中文" : "简体中文";
-            var zhCue = config.Tone switch
-            {
-                TranslationTone.Casual => "使用自然口语化的游戏聊天风格。",
-                TranslationTone.Friendly => "使用友好轻松的语气。",
-                TranslationTone.Polite => "使用礼貌得体的语气。",
-                TranslationTone.Raid => "使用简短的副本报点用语。",
-                _ => string.Empty,
-            };
+            var zhCue = isTrad
+                ? config.Tone switch
+                {
+                    TranslationTone.Casual => "使用自然口語化的遊戲聊天風格。",
+                    TranslationTone.Friendly => "使用友好輕鬆的語氣。",
+                    TranslationTone.Polite => "使用禮貌得體的語氣。",
+                    TranslationTone.Raid => "使用簡短的副本報點用語。",
+                    _ => string.Empty,
+                }
+                : config.Tone switch
+                {
+                    TranslationTone.Casual => "使用自然口语化的游戏聊天风格。",
+                    TranslationTone.Friendly => "使用友好轻松的语气。",
+                    TranslationTone.Polite => "使用礼貌得体的语气。",
+                    TranslationTone.Raid => "使用简短的副本报点用语。",
+                    _ => string.Empty,
+                };
 
-            sb.Append($"将以下文本翻译为{zhName}，注意只需要输出翻译后的结果，不要额外解释。");
+            sb.Append(isTrad
+                ? "將以下文本翻譯為繁體中文，注意只需要輸出翻譯後的結果，不要額外解釋。"
+                : "将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。");
             if (!string.IsNullOrEmpty(zhCue))
                 sb.Append(zhCue);
             sb.Append("\n\n");
@@ -390,8 +411,12 @@ public sealed partial class TranslationService : IDisposable
 
         if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
         {
-            var script = targetCode == "zh-hant" ? "Traditional Chinese" : "Simplified Chinese";
-            return fidelity + tone switch
+            var isTrad = targetCode == "zh-hant";
+            var script = isTrad ? "Traditional Chinese" : "Simplified Chinese";
+            var scriptRule = isTrad
+                ? "Always output Traditional Chinese characters (繁體中文), never Simplified Chinese. "
+                : "Always output Simplified Chinese characters (简体中文). ";
+            return fidelity + scriptRule + tone switch
             {
                 TranslationTone.Casual => $"Style: natural casual {script} chat.",
                 TranslationTone.Friendly => $"Style: natural, warm {script} that does not sound clinical or robotic.",

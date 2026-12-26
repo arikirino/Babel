@@ -244,19 +244,23 @@ public sealed partial class GlossaryManager
                     continue;
             }
 
-            if (targetCode == "zh-hant" && LanguageDetector.HasSimplifiedChars(term))
-                continue;
-            if (targetCode == "zh-hans" && LanguageDetector.HasTraditionalChars(term))
-                continue;
-
             var matched = IsLatinOnly(alias)
                 ? MatchesWordBoundary(lower, alias.ToLowerInvariant())
                 : MatchesTerm(sourceText, alias, standalone: false);
 
             if (matched)
             {
+                var mappedTerm = term;
+                if (!isCustomLang)
+                {
+                    if (targetCode == "zh-hant")
+                        mappedTerm = ChineseScriptConverter.ToTraditional(term);
+                    else if (targetCode == "zh-hans")
+                        mappedTerm = ChineseScriptConverter.ToSimplified(term);
+                }
+
                 seenSources.Add(alias);
-                matches.Add((alias, term));
+                matches.Add((alias, mappedTerm));
             }
         }
 

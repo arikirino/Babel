@@ -139,8 +139,8 @@ public static class TranslationOptions
         var t = targetLanguage.Trim().ToLowerInvariant();
         if (t is "english" or "en") return "en";
         if (t is "japanese" or "jp" or "ja") return "ja";
-        if (t.Contains("simplified") || t is "zh-hans" or "zh-cn" or "cn-s") return "zh-hans";
-        if (t.Contains("traditional") || t is "zh-hant" or "zh-tw" or "cn-t") return "zh-hant";
+        if (t.Contains("simplified") || t.Contains("简体") || t.Contains("簡體") || t is "zh-hans" or "zh-cn" or "cn-s") return "zh-hans";
+        if (t.Contains("traditional") || t.Contains("繁体") || t.Contains("繁體") || t.Contains("正體") || t is "zh-hant" or "zh-tw" or "zh-hk" or "zh-mo" or "cn-t") return "zh-hant";
         if (t.Contains("chinese") || t is "zh" or "cn") return "zh-hans";
         if (t is "korean" or "kr" or "ko") return "ko";
         if (t is "french" or "fr") return "fr";

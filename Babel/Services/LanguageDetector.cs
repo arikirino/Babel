@@ -394,22 +394,6 @@ public sealed class LanguageDetector
         return (double)matches / origWords.Count >= 0.50;
     }
 
-    public static bool HasSimplifiedChars(string text)
-    {
-        foreach (var ch in text)
-            if (SimplifiedOnlyChars.Contains(ch))
-                return true;
-        return false;
-    }
-
-    public static bool HasTraditionalChars(string text)
-    {
-        foreach (var ch in text)
-            if (TraditionalOnlyChars.Contains(ch))
-                return true;
-        return false;
-    }
-
     public static bool ContainsNonAscii(string text)
     {
         foreach (var ch in text)
