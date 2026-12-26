@@ -3,7 +3,7 @@
     "Author": "ari",
     "Name": "Babel",
     "InternalName": "Babel",
-    "AssemblyVersion": "0.4.3.0",
+    "AssemblyVersion": "0.4.4.0",
     "Description": "Translates player chat (Say, Party, FC, CWLS, Tells, etc.) using a small local AI model or your own API key, plus a type-to-translate box for replying back. Comes with JP & CN raid/chat glossaries and casual tone modes.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/arikirino/Babel",

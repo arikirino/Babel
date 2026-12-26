@@ -9,8 +9,6 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      DALAMUD_HOME: ${{ runner.temp }}\dalamud
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +20,8 @@ jobs:
       - name: Download Dalamud SDK
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "$env:DALAMUD_HOME" | Out-Null
+          $dalamudDir = Join-Path $env:RUNNER_TEMP "dalamud"
+          New-Item -ItemType Directory -Force -Path $dalamudDir | Out-Null
           try {
             $info = Invoke-RestMethod -Uri "https://kamori.goats.dev/Dalamud/Release/VersionInfo?track=release"
             $url = $info.downloadUrl
@@ -35,8 +34,9 @@ jobs:
           Write-Host "Downloading Dalamud from $url"
           $zip = Join-Path $env:RUNNER_TEMP "dalamud.zip"
           Invoke-WebRequest -Uri $url -OutFile $zip
-          Expand-Archive -Path $zip -DestinationPath "$env:DALAMUD_HOME" -Force
+          Expand-Archive -Path $zip -DestinationPath $dalamudDir -Force
           Remove-Item $zip -Force
+          "DALAMUD_HOME=$dalamudDir" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Restore & Build
         run: dotnet build Babel/Babel.csproj -c Release
