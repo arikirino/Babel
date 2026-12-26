@@ -71,7 +71,8 @@ jobs:
         run: |
           $manifest = Get-Content -Raw "Babel/bin/Release/Babel/Babel.json" | ConvertFrom-Json
           $repoSlug = $env:GITHUB_REPOSITORY
-          $downloadUrl = "https://github.com/$repoSlug/releases/latest/download/latest.zip"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $downloadUrl = "https://github.com/$repoSlug/releases/download/$tag/latest.zip"
           $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
           $entry = [ordered]@{
