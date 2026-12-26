@@ -1,0 +1,35 @@
+[
+  {
+    "Author": "ari",
+    "Name": "Babel",
+    "InternalName": "Babel",
+    "AssemblyVersion": "0.4.2.0",
+    "Description": "Translates incoming and outgoing player chat (Say, Party, CWLS, FC, Tells, etc.) using a small local AI model (llama.cpp, Ollama, LM Studio) or your own API key. Includes JP & CN FFXIV glossaries, tone modes, type-to-translate, /echo output, and popout chat/log windows.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/arikirino/Babel",
+    "Tags": [
+      "chat",
+      "translate",
+      "translation",
+      "japanese",
+      "chinese",
+      "local-ai",
+      "utility"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "IconUrl": "",
+    "Punchline": "Local AI & API chat translator for FFXIV.",
+    "AcceptsFeedback": true,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "LastUpdate": 1798306337,
+    "DownloadCount": 0,
+    "DownloadLinkInstall": "https://github.com/arikirino/Babel/releases/latest/download/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/arikirino/Babel/releases/latest/download/latest.zip",
+    "DownloadLinkTesting": "https://github.com/arikirino/Babel/releases/latest/download/latest.zip"
+  }
+]
