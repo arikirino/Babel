@@ -27,6 +27,9 @@ public sealed class LocalServerManager : IDisposable
 
     private Process? serverProcess;
     private CancellationTokenSource? downloadCts;
+    private long cachedDownloadedBytes;
+    private bool cachedHasDownloadedFiles;
+    private DateTime lastStorageScanUtc = DateTime.MinValue;
 
     public LocalServerState State { get; private set; } = LocalServerState.Stopped;
     public string StatusMessage { get; private set; } = "Stopped";
@@ -51,11 +54,146 @@ public sealed class LocalServerManager : IDisposable
         runtimeDir = Path.Combine(baseDir, "runtime");
         modelsDir = Path.Combine(baseDir, "models");
 
-        Directory.CreateDirectory(runtimeDir);
-        Directory.CreateDirectory(modelsDir);
-
         http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Babel-FFXIV-Plugin");
+    }
+
+    public long GetTotalDownloadedBytes()
+    {
+        RefreshStorageCacheIfNeeded();
+        return cachedDownloadedBytes;
+    }
+
+    public bool HasAnyDownloadedFiles()
+    {
+        RefreshStorageCacheIfNeeded();
+        return cachedHasDownloadedFiles;
+    }
+
+    public void InvalidateStorageCache() => lastStorageScanUtc = DateTime.MinValue;
+
+    private void RefreshStorageCacheIfNeeded()
+    {
+        var now = DateTime.UtcNow;
+        if ((now - lastStorageScanUtc).TotalSeconds < 2.0)
+            return;
+        lastStorageScanUtc = now;
+
+        long total = 0;
+        total += GetDirectorySize(runtimeDir);
+        total += GetDirectorySize(modelsDir);
+
+        var hasZip = false;
+        if (Directory.Exists(baseDir))
+        {
+            foreach (var zip in Directory.GetFiles(baseDir, "*.zip"))
+            {
+                hasZip = true;
+                try { total += new FileInfo(zip).Length; } catch { }
+            }
+        }
+
+        cachedDownloadedBytes = total;
+        cachedHasDownloadedFiles = hasZip
+            || HasRuntime
+            || (Directory.Exists(runtimeDir) && Directory.EnumerateFileSystemEntries(runtimeDir).Any())
+            || (Directory.Exists(modelsDir) && Directory.EnumerateFileSystemEntries(modelsDir).Any());
+    }
+
+    public async Task<(bool Ok, string Message)> DeleteAllDownloadedFilesAsync()
+    {
+        try
+        {
+            CancelDownload();
+            Stop();
+
+            // Give the OS a moment to release handles on llama-server.exe and its DLLs
+            await Task.Delay(250);
+
+            DeleteDirectoryIfExists(runtimeDir);
+            DeleteDirectoryIfExists(modelsDir);
+
+            if (Directory.Exists(baseDir))
+            {
+                foreach (var zip in Directory.GetFiles(baseDir, "*.zip"))
+                {
+                    try { File.Delete(zip); } catch { }
+                }
+            }
+
+            // Also remove glossaries folder if it is empty so the config folder stays clean
+            var userGlossariesDir = Path.Combine(baseDir, "glossaries");
+            if (Directory.Exists(userGlossariesDir) && !Directory.EnumerateFileSystemEntries(userGlossariesDir).Any())
+            {
+                try { Directory.Delete(userGlossariesDir); } catch { }
+            }
+
+            DownloadLabel = string.Empty;
+            DownloadProgress = 0f;
+            StatusMessage = "All downloaded files removed";
+            InvalidateStorageCache();
+            log.Info("Removed all downloaded Babel runtime and model files.");
+            return (true, "Removed the local AI engine and all downloaded models. You can uninstall Babel now.");
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, "Failed to remove all downloaded files.");
+            StatusMessage = $"Cleanup failed: {ex.Message}";
+            return (false, $"Some files could not be removed: {ex.Message}");
+        }
+    }
+
+    public void OpenDataFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(baseDir);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = baseDir,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, "Failed to open Babel data folder.");
+        }
+    }
+
+    private static long GetDirectorySize(string dir)
+    {
+        if (!Directory.Exists(dir))
+            return 0;
+
+        long total = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try { total += new FileInfo(file).Length; } catch { }
+            }
+        }
+        catch { }
+        return total;
+    }
+
+    private static void DeleteDirectoryIfExists(string dir)
+    {
+        if (!Directory.Exists(dir))
+            return;
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+                return;
+            }
+            catch when (attempt < 2)
+            {
+                Thread.Sleep(200);
+            }
+        }
     }
 
     public string GetActiveModelPath()
@@ -123,6 +261,7 @@ public sealed class LocalServerManager : IDisposable
     {
         try
         {
+            Directory.CreateDirectory(modelsDir);
             Process.Start(new ProcessStartInfo
             {
                 FileName = modelsDir,
@@ -179,12 +318,14 @@ public sealed class LocalServerManager : IDisposable
             if (string.IsNullOrEmpty(assetUrl) || string.IsNullOrEmpty(assetName))
                 throw new InvalidOperationException("Could not find a Windows build in recent llama.cpp releases.");
 
+            Directory.CreateDirectory(baseDir);
             var zipPath = Path.Combine(baseDir, assetName);
             await DownloadFileWithProgressAsync(assetUrl, zipPath, $"Downloading {assetName}", ct);
 
             DownloadLabel = "Unpacking AI engine...";
             Stop();
 
+            Directory.CreateDirectory(runtimeDir);
             // Clean old runtime files before extracting
             foreach (var existing in Directory.GetFiles(runtimeDir))
             {
@@ -275,6 +416,7 @@ public sealed class LocalServerManager : IDisposable
         DownloadProgress = 0f;
         DownloadLabel = $"Starting {preset.FileName}...";
 
+        Directory.CreateDirectory(modelsDir);
         var finalPath = Path.Combine(modelsDir, preset.FileName);
         var partPath = finalPath + ".part";
 

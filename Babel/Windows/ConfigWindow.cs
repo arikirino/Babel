@@ -76,6 +76,12 @@ public sealed class ConfigWindow : Window
     // Target language custom input toggle
     private bool customIncomingTarget;
 
+    // Cleanup / uninstall state
+    private bool confirmRemoveAll;
+    private bool isRemovingAll;
+    private string cleanupMessage = string.Empty;
+    private bool cleanupMessageIsError;
+
     public ConfigWindow(
         Configuration config,
         LocalServerManager localServer,
@@ -985,6 +991,73 @@ public sealed class ConfigWindow : Window
                 DrawApiSection();
                 break;
         }
+
+        ImGui.Spacing();
+        DrawCleanupSection();
+    }
+
+    private void DrawCleanupSection()
+    {
+        var totalBytes = localServer.GetTotalDownloadedBytes();
+        var sizeLabel = totalBytes >= 1073741824L
+            ? $"{totalBytes / 1073741824.0:F2} GB"
+            : $"{totalBytes / 1048576.0:F0} MB";
+
+        if (!ImGui.CollapsingHeader($"Uninstall & Cleanup ({sizeLabel})##CleanupSection"))
+            return;
+
+        ImGui.Indent(8f);
+
+        var hasFiles = localServer.HasAnyDownloadedFiles();
+        if (!confirmRemoveAll)
+        {
+            using (ImRaii.Disabled(!hasFiles || isRemovingAll || localServer.IsDownloading))
+            using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
+            {
+                if (ImGui.Button(isRemovingAll ? "Removing..." : "Remove all downloaded files", new Vector2(215, 0)))
+                    confirmRemoveAll = true;
+            }
+            Tooltip("Stops the local AI and deletes the engine (llama-server) and all downloaded models so you can uninstall Babel cleanly.");
+
+            ImGui.SameLine(0, 8);
+            if (ImGui.Button("Open data folder"))
+                localServer.OpenDataFolder();
+            Tooltip("Opens Babel's config and download folder in File Explorer.");
+        }
+        else
+        {
+            ImGui.TextColored(Amber, $"Delete the AI engine and all downloaded models ({sizeLabel})?");
+            using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
+            {
+                if (ImGui.Button("Yes, delete everything", new Vector2(165, 0)))
+                {
+                    confirmRemoveAll = false;
+                    isRemovingAll = true;
+                    cleanupMessage = string.Empty;
+                    cleanupMessageIsError = false;
+                    _ = Task.Run(async () =>
+                    {
+                        var (ok, msg) = await localServer.DeleteAllDownloadedFilesAsync();
+                        cleanupMessage = msg;
+                        cleanupMessageIsError = !ok;
+                        isRemovingAll = false;
+                    });
+                }
+            }
+            ImGui.SameLine(0, 6);
+            if (ImGui.Button("Cancel", new Vector2(72, 0)))
+                confirmRemoveAll = false;
+        }
+
+        if (!string.IsNullOrEmpty(cleanupMessage))
+        {
+            ImGui.Spacing();
+            ImGui.PushTextWrapPos(0f);
+            ImGui.TextColored(cleanupMessageIsError ? Red : Green, cleanupMessage);
+            ImGui.PopTextWrapPos();
+        }
+
+        ImGui.Unindent(8f);
     }
 
     private void DrawManagedLocalSection()
