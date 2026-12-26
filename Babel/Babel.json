@@ -2,8 +2,8 @@
   "Author": "ari",
   "Name": "Babel",
   "InternalName": "Babel",
-  "Punchline": "Local AI & API chat translator for FFXIV.",
-  "Description": "Translates incoming and outgoing player chat (Say, Party, CWLS, FC, Tells, etc.) using a small local AI model (llama.cpp, Ollama, LM Studio) or your own API key. Includes JP & CN FFXIV glossaries, tone modes, type-to-translate, /echo output, and popout chat/log windows.",
+  "Punchline": "Translate FFXIV chat locally or with an API key.",
+  "Description": "Translates player chat (Say, Party, FC, CWLS, Tells, etc.) using a small local AI model or your own API key, plus a type-to-translate box for replying back. Comes with JP & CN raid/chat glossaries and casual tone modes.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/arikirino/Babel",
   "Tags": [
