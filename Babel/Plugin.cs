@@ -41,8 +41,9 @@ public sealed class Plugin : IDalamudPlugin
         config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.Initialize(pluginInterface);
 
+        var pluginInstallDir = pluginInterface.AssemblyLocation.DirectoryName;
         localServer = new LocalServerManager(config, pluginLog, configDir);
-        glossary = new GlossaryManager(config, pluginLog, configDir);
+        glossary = new GlossaryManager(config, pluginLog, configDir, pluginInstallDir);
         detector = new LanguageDetector(config, glossary);
         chatSender = new ChatSender(framework, pluginLog);
         translator = new TranslationService(config, localServer, glossary, pluginLog);

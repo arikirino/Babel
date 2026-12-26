@@ -1,6 +1,6 @@
 # Babel
 
-FFXIV Dalamud plugin for translating player chat using a small local AI model (`llama.cpp`, Ollama, LM Studio) or your own API key.
+I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messages into JP and asking it to "make it sound friendly!" or "make it not so formal!". So with (a lot of) help from AI, I made Babel to provide accurate-ish translations using a local AI model that runs on your PC. Easy one click installs/removal, and it's mostly fine tuned for making your translations not sound too clinical. It's mainly built /tuned for EN <-> JP, but it works with other languages with limited fine tuning.
 
 ## Features
 - **Local or API:** Built-in `llama-server` setup (Vulkan, works on NVIDIA, AMD, and Intel) with small 1-2 GB VRAM translation models, or connect to Ollama, LM Studio, OpenAI, Gemini, DeepSeek, or OpenRouter.
@@ -29,7 +29,7 @@ FFXIV Dalamud plugin for translating player chat using a small local AI model (`
 | `/babel on` / `/babel off` | Turn auto-translate on or off |
 
 ## Custom glossaries
-Drop any `.json` file into `%APPDATA%\XIVLauncher\pluginConfigs\Babel\glossaries\` (or use **Open folder** / **New custom template** under **Languages > Glossaries**):
+Add, edit, search, or override words directly in-game from the **Glossaries** tab — no JSON editing required. You can also import or drop `.json` files into `%APPDATA%\XIVLauncher\pluginConfigs\Babel\glossaries\` (via **Open folder**):
 
 ```json
 {

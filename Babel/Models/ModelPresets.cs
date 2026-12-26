@@ -74,6 +74,15 @@ public static class ModelPresets
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q8_0.gguf",
             "Highest quality HY-MT option if you have over 2 GB VRAM free."),
         new(
+            "qwen25-3b-q4",
+            "Qwen 2.5 3B (Natural Chat)",
+            "~2.5 GB VRAM",
+            "~2.1 GB",
+            "qwen2.5-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "Follows casual tone and game slang much better than 1.8B models.",
+            IsHyMt: false),
+        new(
             "qwen25-1.5b-q4",
             "Qwen 2.5 1.5B (General)",
             "~1.5 GB VRAM",

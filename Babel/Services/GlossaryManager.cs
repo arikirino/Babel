@@ -1,13 +1,21 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Babel.Models;
 using Dalamud.Plugin.Services;
 
 namespace Babel.Services;
 
-public sealed class GlossaryManager
+public sealed partial class GlossaryManager
 {
+    public const string DefaultCustomGlossaryId = "my-custom";
     private const int MaxHintsPerMessage = 12;
+
+    private static readonly JsonSerializerOptions WriteJsonOptions = new()
+    {
+        WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
 
     private readonly Configuration config;
     private readonly IPluginLog log;
@@ -16,8 +24,9 @@ public sealed class GlossaryManager
     private readonly object syncLock = new();
 
     private List<LoadedGlossary> glossaries = [];
-    private List<(string GlossaryId, string Language, GlossaryEntry Entry, bool Standalone)> forwardIndex = [];
-    private List<(string GlossaryId, string Language, string Alias, string Term)> reverseIndex = [];
+    private Dictionary<string, string> builtInFilesById = new(StringComparer.OrdinalIgnoreCase);
+    private List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> forwardIndex = [];
+    private List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term)> reverseIndex = [];
 
     public int Revision { get; private set; } = 1;
     public string UserGlossariesDirectory => userDir;
@@ -28,62 +37,122 @@ public sealed class GlossaryManager
         get { lock (syncLock) return [.. glossaries]; }
     }
 
-    public GlossaryManager(Configuration config, IPluginLog log, string pluginConfigDirectory)
+    public GlossaryManager(Configuration config, IPluginLog log, string pluginConfigDirectory, string? pluginInstallDirectory = null)
     {
         this.config = config;
         this.log = log;
 
-        var assemblyDir = Path.GetDirectoryName(typeof(GlossaryManager).Assembly.Location) ?? AppContext.BaseDirectory;
-        builtInDir = Path.Combine(assemblyDir, "glossaries");
+        builtInDir = ResolveBuiltInDirectory(pluginInstallDirectory);
         userDir = Path.Combine(pluginConfigDirectory, "glossaries");
 
         Directory.CreateDirectory(userDir);
         Reload();
     }
 
+    private static string ResolveBuiltInDirectory(string? pluginInstallDirectory)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(pluginInstallDirectory))
+            candidates.Add(Path.Combine(pluginInstallDirectory, "glossaries"));
+
+        var asmLoc = typeof(GlossaryManager).Assembly.Location;
+        if (!string.IsNullOrWhiteSpace(asmLoc))
+        {
+            var asmDir = Path.GetDirectoryName(asmLoc);
+            if (!string.IsNullOrWhiteSpace(asmDir))
+                candidates.Add(Path.Combine(asmDir, "glossaries"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(AppContext.BaseDirectory))
+            candidates.Add(Path.Combine(AppContext.BaseDirectory, "glossaries"));
+
+        foreach (var dir in candidates)
+        {
+            if (Directory.Exists(dir))
+                return dir;
+        }
+
+        return candidates.FirstOrDefault() ?? Path.Combine(AppContext.BaseDirectory, "glossaries");
+    }
+
     public void Reload()
     {
         var loaded = new List<LoadedGlossary>();
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var builtInMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        LoadFromDirectory(builtInDir, isBuiltIn: true, loaded, seenIds);
-        LoadFromDirectory(userDir, isBuiltIn: false, loaded, seenIds);
+        LoadFromDirectory(builtInDir, isBuiltIn: true, loaded, seenIds, builtInMap);
+        LoadFromDirectory(userDir, isBuiltIn: false, loaded, seenIds, builtInMap);
 
-        var fwd = new List<(string, string, GlossaryEntry, bool)>();
-        var rev = new List<(string, string, string, string)>();
+        // Put user/custom glossaries first so they are easy to find and take priority over built-in terms
+        loaded.Sort((a, b) =>
+        {
+            var userCmp = a.IsBuiltIn.CompareTo(b.IsBuiltIn);
+            if (userCmp != 0) return userCmp;
+            if (a.Id.Equals(DefaultCustomGlossaryId, StringComparison.OrdinalIgnoreCase)) return -1;
+            if (b.Id.Equals(DefaultCustomGlossaryId, StringComparison.OrdinalIgnoreCase)) return 1;
+            return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
+
+        var fwd = new List<(string, string, bool, GlossaryEntry, bool)>();
+        var rev = new List<(string, string, bool, string, string)>();
 
         foreach (var g in loaded)
         {
+            var isUser = !g.IsBuiltIn;
             foreach (var entry in g.Entries)
             {
                 if (string.IsNullOrWhiteSpace(entry.Term) || string.IsNullOrWhiteSpace(entry.Meaning))
                     continue;
 
                 var term = entry.Term.Trim();
+                var meaning = entry.Meaning.Trim();
                 var standalone = entry.Match?.Equals("standalone", StringComparison.OrdinalIgnoreCase) == true
                     || (string.IsNullOrEmpty(entry.Match) && term.Length <= 1);
 
-                fwd.Add((g.Id, g.Language, entry, standalone));
+                fwd.Add((g.Id, g.Language, isUser, entry, standalone));
 
+                var addedAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (entry.EnAliases is { Length: > 0 })
                 {
                     foreach (var rawAlias in entry.EnAliases)
                     {
                         var alias = rawAlias.Trim();
-                        if (!string.IsNullOrEmpty(alias))
-                            rev.Add((g.Id, g.Language, alias, term));
+                        if (!string.IsNullOrEmpty(alias) && addedAliases.Add(alias))
+                            rev.Add((g.Id, g.Language, isUser, alias, term));
+                    }
+                }
+
+                // For user/custom glossaries, also allow reverse matching directly on the meaning (and "/" alternatives)
+                if (isUser || g.Language is "custom" or "any")
+                {
+                    foreach (var part in meaning.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        if (part.Length >= 2 && addedAliases.Add(part))
+                            rev.Add((g.Id, g.Language, isUser, part, term));
                     }
                 }
             }
         }
 
-        // Longest term/alias first so specific phrases (e.g. 基本散開) beat shorter substrings (e.g. 散開)
-        fwd.Sort((a, b) => b.Item3.Term.Length.CompareTo(a.Item3.Term.Length));
-        rev.Sort((a, b) => b.Item3.Length.CompareTo(a.Item3.Length));
+        // User entries first, then longest term/alias first so specific phrases beat substrings
+        fwd.Sort((a, b) =>
+        {
+            var userCmp = b.Item3.CompareTo(a.Item3);
+            if (userCmp != 0) return userCmp;
+            return b.Item4.Term.Length.CompareTo(a.Item4.Term.Length);
+        });
+        rev.Sort((a, b) =>
+        {
+            var userCmp = b.Item3.CompareTo(a.Item3);
+            if (userCmp != 0) return userCmp;
+            return b.Item4.Length.CompareTo(a.Item4.Length);
+        });
 
         lock (syncLock)
         {
             glossaries = loaded;
+            builtInFilesById = builtInMap;
             forwardIndex = fwd;
             reverseIndex = rev;
             Revision++;
@@ -91,7 +160,7 @@ public sealed class GlossaryManager
 
         var totalTerms = loaded.Sum(g => g.Entries.Count);
         LastStatus = $"Loaded {loaded.Count} glossaries ({totalTerms} terms)";
-        log.Debug($"Babel glossaries reloaded: {loaded.Count} files, {totalTerms} terms.");
+        log.Debug($"Babel glossaries reloaded from '{builtInDir}' & '{userDir}': {loaded.Count} files, {totalTerms} terms.");
     }
 
     public void BumpRevision()
@@ -103,97 +172,112 @@ public sealed class GlossaryManager
     public bool IsGlossaryEnabled(string glossaryId)
         => !config.DisabledGlossaryIds.Contains(glossaryId);
 
-    public string BuildHint(string sourceText, string targetLanguage)
+    public IReadOnlyList<(string Source, string Target)> FindMatches(string sourceText, string targetLanguage)
     {
         if (!config.IncludeFfxivGlossary || string.IsNullOrWhiteSpace(sourceText))
-            return string.Empty;
+            return [];
 
         var targetCode = TranslationOptions.NormalizeTargetCode(targetLanguage);
 
-        List<(string GlossaryId, string Language, GlossaryEntry Entry, bool Standalone)> fwdSnap;
-        List<(string GlossaryId, string Language, string Alias, string Term)> revSnap;
+        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> fwdSnap;
+        List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term)> revSnap;
         lock (syncLock)
         {
             fwdSnap = forwardIndex;
             revSnap = reverseIndex;
         }
 
-        var hints = new List<string>();
-        var seenTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matches = new List<(string Source, string Target)>();
+        var seenSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Reverse mode: translating English/Latin text INTO JP or CN
-        if (targetCode is "ja" or "zh-hans" or "zh-hant")
+        // Forward mode: source message contains entry.Term -> entry.Meaning
+        foreach (var (glossaryId, language, isUser, entry, standalone) in fwdSnap)
         {
-            var langPrefix = targetCode == "ja" ? "ja" : "zh";
-            var seenAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var lower = sourceText.ToLowerInvariant();
-
-            foreach (var (glossaryId, language, alias, term) in revSnap)
-            {
-                if (hints.Count >= MaxHintsPerMessage)
-                    break;
-                if (config.DisabledGlossaryIds.Contains(glossaryId))
-                    continue;
-                if (!language.StartsWith(langPrefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (seenAliases.Contains(alias))
-                    continue;
-
-                // Match Simplified vs Traditional script when translating into Chinese
-                if (targetCode == "zh-hant" && LanguageDetector.HasSimplifiedChars(term))
-                    continue;
-                if (targetCode == "zh-hans" && LanguageDetector.HasTraditionalChars(term))
-                    continue;
-
-                if (MatchesWordBoundary(lower, alias.ToLowerInvariant()))
-                {
-                    seenAliases.Add(alias);
-                    hints.Add($"{alias}={term}");
-                }
-            }
-
-            // Still run forward matching below only if the message itself also contains CJK glossary terms
-            if (hints.Count >= MaxHintsPerMessage)
-                return "Glossary: " + string.Join("; ", hints) + ".";
-        }
-
-        // Forward mode: source message contains glossary terms (JP / CN / Custom)
-        foreach (var (glossaryId, language, entry, standalone) in fwdSnap)
-        {
-            if (hints.Count >= MaxHintsPerMessage)
+            if (matches.Count >= MaxHintsPerMessage)
                 break;
             if (config.DisabledGlossaryIds.Contains(glossaryId))
                 continue;
 
-            // Avoid injecting redundant same-language hints when source glossary already matches target language
-            if (targetCode == "ja" && language.Equals("ja", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
-                continue;
+            var isCustomLang = language is "custom" or "any";
+            if (!isCustomLang)
+            {
+                if (targetCode == "ja" && language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
 
             var term = entry.Term.Trim();
-            if (seenTerms.Contains(term))
+            if (seenSources.Contains(term))
                 continue;
 
-            if (MatchesTerm(sourceText, term, standalone))
+            var matched = IsLatinOnly(term)
+                ? MatchesWordBoundary(sourceText.ToLowerInvariant(), term.ToLowerInvariant())
+                : MatchesTerm(sourceText, term, standalone);
+
+            if (matched)
             {
-                seenTerms.Add(term);
-                hints.Add($"{term}={entry.Meaning}");
+                seenSources.Add(term);
+                matches.Add((term, entry.Meaning.Trim()));
             }
         }
 
-        return hints.Count > 0
-            ? "Glossary: " + string.Join("; ", hints) + "."
+        // Reverse mode: source message contains alias/meaning -> entry.Term
+        var lower = sourceText.ToLowerInvariant();
+        foreach (var (glossaryId, language, isUser, alias, term) in revSnap)
+        {
+            if (matches.Count >= MaxHintsPerMessage)
+                break;
+            if (config.DisabledGlossaryIds.Contains(glossaryId))
+                continue;
+            if (seenSources.Contains(alias))
+                continue;
+
+            var isCustomLang = language is "custom" or "any";
+            if (!isCustomLang)
+            {
+                if (targetCode == "ja" && !language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && !language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (targetCode is not ("ja" or "zh-hans" or "zh-hant"))
+                    continue;
+            }
+
+            if (targetCode == "zh-hant" && LanguageDetector.HasSimplifiedChars(term))
+                continue;
+            if (targetCode == "zh-hans" && LanguageDetector.HasTraditionalChars(term))
+                continue;
+
+            var matched = IsLatinOnly(alias)
+                ? MatchesWordBoundary(lower, alias.ToLowerInvariant())
+                : MatchesTerm(sourceText, alias, standalone: false);
+
+            if (matched)
+            {
+                seenSources.Add(alias);
+                matches.Add((alias, term));
+            }
+        }
+
+        return matches;
+    }
+
+    public string BuildHint(string sourceText, string targetLanguage)
+    {
+        var matches = FindMatches(sourceText, targetLanguage);
+        return matches.Count > 0
+            ? "Glossary: " + string.Join("; ", matches.Select(m => $"{m.Source}={m.Target}")) + "."
             : string.Empty;
     }
 
     public bool ContainsKnownTermForLanguage(string text, string langPrefix)
     {
-        List<(string GlossaryId, string Language, GlossaryEntry Entry, bool Standalone)> snap;
+        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> snap;
         lock (syncLock)
             snap = forwardIndex;
 
-        foreach (var (glossaryId, language, entry, standalone) in snap)
+        foreach (var (glossaryId, language, _, entry, standalone) in snap)
         {
             if (!language.StartsWith(langPrefix, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -204,6 +288,263 @@ public sealed class GlossaryManager
         }
 
         return false;
+    }
+
+    public string EnsureDefaultUserGlossary()
+    {
+        var existing = Glossaries.FirstOrDefault(g => !g.IsBuiltIn && g.Id.Equals(DefaultCustomGlossaryId, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+            return existing.Id;
+
+        Directory.CreateDirectory(userDir);
+        var path = Path.Combine(userDir, $"{DefaultCustomGlossaryId}.json");
+        if (!File.Exists(path))
+        {
+            var file = new GlossaryFile
+            {
+                Id = DefaultCustomGlossaryId,
+                Name = "My Custom Words",
+                Language = "custom",
+                Description = "Your own custom words, names, nicknames, and FFXIV terms (works in both directions).",
+                Entries = [],
+            };
+            File.WriteAllText(path, JsonSerializer.Serialize(file, WriteJsonOptions));
+        }
+
+        Reload();
+        return DefaultCustomGlossaryId;
+    }
+
+    public bool CreateCustomGlossary(string name, string language, string description, out string createdId, out string message)
+    {
+        createdId = string.Empty;
+        var cleanName = name.Trim();
+        if (string.IsNullOrEmpty(cleanName))
+        {
+            message = "Enter a name for the glossary.";
+            return false;
+        }
+
+        var slug = SlugRegex().Replace(cleanName.ToLowerInvariant(), "-").Trim('-');
+        if (string.IsNullOrEmpty(slug))
+            slug = "custom-list";
+
+        var candidateId = slug;
+        var suffix = 2;
+        while (Glossaries.Any(g => g.Id.Equals(candidateId, StringComparison.OrdinalIgnoreCase)))
+            candidateId = $"{slug}-{suffix++}";
+
+        try
+        {
+            Directory.CreateDirectory(userDir);
+            var path = Path.Combine(userDir, $"{candidateId}.json");
+            var file = new GlossaryFile
+            {
+                Id = candidateId,
+                Name = cleanName,
+                Language = string.IsNullOrWhiteSpace(language) ? "custom" : language.Trim().ToLowerInvariant(),
+                Description = description.Trim(),
+                Entries = [],
+            };
+
+            File.WriteAllText(path, JsonSerializer.Serialize(file, WriteJsonOptions));
+            Reload();
+            createdId = candidateId;
+            message = $"Created '{cleanName}'.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to create custom glossary '{cleanName}'.");
+            message = $"Could not create glossary: {ex.Message}";
+            return false;
+        }
+    }
+
+    public bool AddOrUpdateEntry(string glossaryId, int? editIndex, GlossaryEntry entry, out string message)
+    {
+        var term = entry.Term?.Trim() ?? string.Empty;
+        var meaning = entry.Meaning?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(term) || string.IsNullOrEmpty(meaning))
+        {
+            message = "Both Word and Translation are required.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(glossaryId))
+            glossaryId = EnsureDefaultUserGlossary();
+
+        var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+        {
+            glossaryId = EnsureDefaultUserGlossary();
+            target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (target == null || target.IsBuiltIn)
+        {
+            message = "Select a custom glossary (or duplicate a built-in one first).";
+            return false;
+        }
+
+        try
+        {
+            var file = ReadGlossaryFile(target.FilePath, target);
+            var cleaned = new GlossaryEntry
+            {
+                Term = term,
+                Meaning = meaning,
+                Category = string.IsNullOrWhiteSpace(entry.Category) ? null : entry.Category.Trim(),
+                Match = string.Equals(entry.Match, "standalone", StringComparison.OrdinalIgnoreCase) ? "standalone" : null,
+                EnAliases = entry.EnAliases is { Length: > 0 }
+                    ? entry.EnAliases.Select(a => a.Trim()).Where(a => !string.IsNullOrEmpty(a)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                    : null,
+            };
+
+            if (cleaned.EnAliases is { Length: 0 })
+                cleaned.EnAliases = null;
+
+            if (editIndex.HasValue && editIndex.Value >= 0 && editIndex.Value < file.Entries.Count)
+            {
+                file.Entries[editIndex.Value] = cleaned;
+                message = $"Updated '{term}'.";
+            }
+            else
+            {
+                var existingIdx = file.Entries.FindIndex(e => string.Equals(e.Term.Trim(), term, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx >= 0)
+                {
+                    file.Entries[existingIdx] = cleaned;
+                    message = $"Updated '{term}' in {target.Name}.";
+                }
+                else
+                {
+                    file.Entries.Insert(0, cleaned);
+                    message = $"Added '{term}' → '{meaning}' to {target.Name}.";
+                }
+            }
+
+            File.WriteAllText(target.FilePath, JsonSerializer.Serialize(file, WriteJsonOptions));
+            Reload();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to save glossary entry to {glossaryId}.");
+            message = $"Save failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    public bool DeleteEntry(string glossaryId, int entryIndex, out string message)
+    {
+        var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        if (target == null || target.IsBuiltIn)
+        {
+            message = "Cannot delete entries from a built-in glossary.";
+            return false;
+        }
+
+        try
+        {
+            var file = ReadGlossaryFile(target.FilePath, target);
+            if (entryIndex < 0 || entryIndex >= file.Entries.Count)
+            {
+                message = "Entry not found.";
+                return false;
+            }
+
+            var removed = file.Entries[entryIndex].Term;
+            file.Entries.RemoveAt(entryIndex);
+            File.WriteAllText(target.FilePath, JsonSerializer.Serialize(file, WriteJsonOptions));
+            Reload();
+            message = $"Removed '{removed}'.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to delete entry from {glossaryId}.");
+            message = $"Delete failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    public bool DuplicateBuiltInToUser(string glossaryId, out string message)
+    {
+        var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        if (target == null || !target.IsBuiltIn)
+        {
+            message = "Glossary is already editable.";
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(userDir);
+            var dest = Path.Combine(userDir, Path.GetFileName(target.FilePath));
+            File.Copy(target.FilePath, dest, overwrite: true);
+            Reload();
+            message = $"'{target.Name}' is now editable.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to duplicate built-in glossary {glossaryId}.");
+            message = $"Could not copy glossary: {ex.Message}";
+            return false;
+        }
+    }
+
+    public bool ResetBuiltInOverride(string glossaryId, out string message)
+    {
+        var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        if (target == null || target.IsBuiltIn || !target.OverridesBuiltIn)
+        {
+            message = "This glossary is not overriding a built-in list.";
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(target.FilePath))
+                File.Delete(target.FilePath);
+            Reload();
+            message = $"Reset '{target.Name}' back to built-in defaults.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to reset glossary override {glossaryId}.");
+            message = $"Reset failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    public bool DeleteCustomGlossary(string glossaryId, out string message)
+    {
+        var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
+        if (target == null || target.IsBuiltIn)
+        {
+            message = "Cannot delete a built-in glossary.";
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(target.FilePath))
+                File.Delete(target.FilePath);
+            config.DisabledGlossaryIds.Remove(target.Id);
+            config.Save();
+            Reload();
+            message = $"Deleted '{target.Name}'.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to delete custom glossary {glossaryId}.");
+            message = $"Delete failed: {ex.Message}";
+            return false;
+        }
     }
 
     public bool TryImportFile(string sourcePath, out string message)
@@ -224,6 +565,7 @@ public sealed class GlossaryManager
                 return false;
             }
 
+            Directory.CreateDirectory(userDir);
             var fileName = Path.GetFileName(sourcePath);
             var dest = Path.Combine(userDir, fileName);
             File.Copy(sourcePath, dest, overwrite: true);
@@ -237,42 +579,6 @@ public sealed class GlossaryManager
             message = $"Import failed: {ex.Message}";
             return false;
         }
-    }
-
-    public void CreateSampleCustomGlossary()
-    {
-        var path = Path.Combine(userDir, "custom-example.json");
-        if (!File.Exists(path))
-        {
-            var sample = new GlossaryFile
-            {
-                Id = "custom-example",
-                Name = "Custom Terms",
-                Language = "custom",
-                Description = "Add your static, FC, or raid-tier terms here.",
-                Entries =
-                [
-                    new GlossaryEntry
-                    {
-                        Term = "犬丸",
-                        Meaning = "Inumaru strat",
-                        Category = "strat",
-                    },
-                    new GlossaryEntry
-                    {
-                        Term = "早ファイガ",
-                        Meaning = "early fire",
-                        Category = "mechanic",
-                    },
-                ],
-            };
-
-            var json = JsonSerializer.Serialize(sample, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(path, json);
-            Reload();
-        }
-
-        OpenUserFolder();
     }
 
     public void OpenUserFolder()
@@ -292,7 +598,31 @@ public sealed class GlossaryManager
         }
     }
 
-    private void LoadFromDirectory(string dir, bool isBuiltIn, List<LoadedGlossary> loaded, HashSet<string> seenIds)
+    private static GlossaryFile ReadGlossaryFile(string filePath, LoadedGlossary fallback)
+    {
+        if (File.Exists(filePath))
+        {
+            var parsed = JsonSerializer.Deserialize<GlossaryFile>(File.ReadAllText(filePath));
+            if (parsed != null)
+                return parsed;
+        }
+
+        return new GlossaryFile
+        {
+            Id = fallback.Id,
+            Name = fallback.Name,
+            Language = fallback.Language,
+            Description = fallback.Description,
+            Entries = [.. fallback.Entries],
+        };
+    }
+
+    private void LoadFromDirectory(
+        string dir,
+        bool isBuiltIn,
+        List<LoadedGlossary> loaded,
+        HashSet<string> seenIds,
+        Dictionary<string, string> builtInMap)
     {
         if (!Directory.Exists(dir))
             return;
@@ -303,24 +633,29 @@ public sealed class GlossaryManager
             {
                 var json = File.ReadAllText(file);
                 var parsed = JsonSerializer.Deserialize<GlossaryFile>(json);
-                if (parsed == null || parsed.Entries.Count == 0)
+                if (parsed == null)
+                    continue;
+
+                // Allow empty user glossaries so newly created lists show up immediately in the editor
+                if (isBuiltIn && parsed.Entries.Count == 0)
                     continue;
 
                 var id = string.IsNullOrWhiteSpace(parsed.Id)
                     ? Path.GetFileNameWithoutExtension(file).ToLowerInvariant()
                     : parsed.Id.Trim();
 
+                if (isBuiltIn)
+                    builtInMap[id] = file;
+
+                var overridesBuiltIn = !isBuiltIn && builtInMap.ContainsKey(id);
+
                 // Allow user files with the same ID to override built-in ones cleanly
                 if (!seenIds.Add(id))
                 {
                     if (!isBuiltIn)
-                    {
                         loaded.RemoveAll(g => g.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-                    }
                     else
-                    {
                         continue;
-                    }
                 }
 
                 loaded.Add(new LoadedGlossary(
@@ -329,6 +664,7 @@ public sealed class GlossaryManager
                     string.IsNullOrWhiteSpace(parsed.Language) ? "custom" : parsed.Language.Trim().ToLowerInvariant(),
                     parsed.Description?.Trim() ?? string.Empty,
                     isBuiltIn,
+                    overridesBuiltIn,
                     file,
                     parsed.Entries));
             }
@@ -337,6 +673,19 @@ public sealed class GlossaryManager
                 log.Warning(ex, $"Skipping invalid glossary file: {file}");
             }
         }
+    }
+
+    private static bool IsLatinOnly(string text)
+    {
+        var hasLetter = false;
+        foreach (var ch in text)
+        {
+            if (ch > 0x024F)
+                return false;
+            if (char.IsLetter(ch))
+                hasLetter = true;
+        }
+        return hasLetter;
     }
 
     private static bool MatchesTerm(string text, string term, bool standalone)
@@ -395,4 +744,7 @@ public sealed class GlossaryManager
         return ch is '、' or '。' or '！' or '？' or '「' or '」' or '『' or '』'
             or '（' or '）' or '【' or '】' or '・' or '／' or '：' or '；' or '〜' or '～' or '　';
     }
+
+    [GeneratedRegex(@"[^a-z0-9]+")]
+    private static partial Regex SlugRegex();
 }

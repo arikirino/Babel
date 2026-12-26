@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Babel.Models;
 using Dalamud.Plugin.Services;
 
@@ -15,7 +17,7 @@ public enum LocalServerState
     Error,
 }
 
-public sealed class LocalServerManager : IDisposable
+public sealed partial class LocalServerManager : IDisposable
 {
     private readonly Configuration config;
     private readonly IPluginLog log;
@@ -27,13 +29,17 @@ public sealed class LocalServerManager : IDisposable
 
     private Process? serverProcess;
     private CancellationTokenSource? downloadCts;
+    private CancellationTokenSource? vramPollCts;
     private long cachedDownloadedBytes;
     private bool cachedHasDownloadedFiles;
     private DateTime lastStorageScanUtc = DateTime.MinValue;
+    private long parsedGpuBufferBytes;
 
     public LocalServerState State { get; private set; } = LocalServerState.Stopped;
     public string StatusMessage { get; private set; } = "Stopped";
     public string LoadedModelPath { get; private set; } = string.Empty;
+    public bool IsRunningOnGpu { get; private set; }
+    public long VramUsageBytes { get; private set; }
     public bool IsDownloading { get; private set; }
     public float DownloadProgress { get; private set; }
     public string DownloadLabel { get; private set; } = string.Empty;
@@ -504,6 +510,9 @@ public sealed class LocalServerManager : IDisposable
         {
             StopProcessOnly();
             KillOrphanedRuntimeProcesses();
+            Interlocked.Exchange(ref parsedGpuBufferBytes, 0);
+            VramUsageBytes = 0;
+            IsRunningOnGpu = gpuLayers > 0;
 
             var args = $"-m \"{modelPath}\" --host 127.0.0.1 --port {config.LocalPort} -c {Math.Clamp(config.ContextSize, 512, 4096)} -ngl {gpuLayers} --no-webui";
             var psi = new ProcessStartInfo
@@ -521,13 +530,19 @@ public sealed class LocalServerManager : IDisposable
             proc.OutputDataReceived += (_, _) => { };
             proc.ErrorDataReceived += (_, e) =>
             {
-                if (!string.IsNullOrWhiteSpace(e.Data))
-                    log.Debug($"[llama-server] {e.Data}");
+                if (string.IsNullOrWhiteSpace(e.Data))
+                    return;
+
+                TryAccumulateGpuBufferBytes(e.Data);
+                log.Debug($"[llama-server] {e.Data}");
             };
             proc.Exited += (_, _) =>
             {
                 if (State == LocalServerState.Running)
                 {
+                    StopVramPolling();
+                    IsRunningOnGpu = false;
+                    VramUsageBytes = 0;
                     State = LocalServerState.Stopped;
                     StatusMessage = "Stopped";
                 }
@@ -557,8 +572,14 @@ public sealed class LocalServerManager : IDisposable
                     {
                         State = LocalServerState.Running;
                         LoadedModelPath = modelPath;
-                        var modeTag = gpuLayers == 0 ? "CPU" : "GPU";
-                        StatusMessage = $"Running ({modeTag})";
+                        IsRunningOnGpu = gpuLayers > 0;
+                        if (IsRunningOnGpu)
+                        {
+                            RefreshVramUsage(proc.Id);
+                            StartVramPolling(proc.Id);
+                        }
+                        StatusMessage = FormatRunningStatus();
+                        var modeTag = IsRunningOnGpu ? "GPU" : "CPU";
                         log.Info($"Local llama-server ready on port {config.LocalPort} ({modeTag}) with {Path.GetFileName(modelPath)}.");
                         return true;
                     }
@@ -588,9 +609,13 @@ public sealed class LocalServerManager : IDisposable
 
     public void Stop()
     {
+        StopVramPolling();
         StopProcessOnly();
         KillOrphanedRuntimeProcesses();
         LoadedModelPath = string.Empty;
+        IsRunningOnGpu = false;
+        VramUsageBytes = 0;
+        Interlocked.Exchange(ref parsedGpuBufferBytes, 0);
         State = LocalServerState.Stopped;
         StatusMessage = "Stopped";
     }
@@ -677,7 +702,181 @@ public sealed class LocalServerManager : IDisposable
     public void Dispose()
     {
         CancelDownload();
+        StopVramPolling();
         StopProcessOnly();
         http.Dispose();
     }
+
+    private string FormatRunningStatus()
+    {
+        if (!IsRunningOnGpu)
+            return "Running (CPU)";
+
+        var bytes = VramUsageBytes > 0 ? VramUsageBytes : Interlocked.Read(ref parsedGpuBufferBytes);
+        if (bytes <= 0)
+            return "Running (GPU)";
+
+        var gb = bytes / 1073741824.0;
+        return $"Running (GPU - {gb:F1}GB)";
+    }
+
+    private void StartVramPolling(int pid)
+    {
+        StopVramPolling();
+        var cts = new CancellationTokenSource();
+        vramPollCts = cts;
+        var ct = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            while (!ct.IsCancellationRequested && State == LocalServerState.Running && IsRunningOnGpu)
+            {
+                try
+                {
+                    await Task.Delay(3000, ct);
+                    if (ct.IsCancellationRequested || State != LocalServerState.Running)
+                        break;
+
+                    RefreshVramUsage(pid);
+                    if (State == LocalServerState.Running)
+                        StatusMessage = FormatRunningStatus();
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    // Ignore transient counter read errors
+                }
+            }
+        }, ct);
+    }
+
+    private void StopVramPolling()
+    {
+        var cts = Interlocked.Exchange(ref vramPollCts, null);
+        if (cts == null)
+            return;
+        try { cts.Cancel(); } catch { }
+        cts.Dispose();
+    }
+
+    private void RefreshVramUsage(int pid)
+    {
+        var pdhBytes = QueryProcessDedicatedVramBytes(pid);
+        var fallbackBytes = Interlocked.Read(ref parsedGpuBufferBytes);
+        VramUsageBytes = pdhBytes > 0 ? pdhBytes : fallbackBytes;
+    }
+
+    private void TryAccumulateGpuBufferBytes(string line)
+    {
+        var match = GpuBufferRegex().Match(line);
+        if (!match.Success)
+            return;
+
+        if (!double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var val) || val <= 0)
+            return;
+
+        var bytes = match.Groups[2].Value.ToLowerInvariant() switch
+        {
+            "gib" => (long)(val * 1073741824.0),
+            "gb" => (long)(val * 1000000000.0),
+            "mib" => (long)(val * 1048576.0),
+            "mb" => (long)(val * 1000000.0),
+            _ => 0L,
+        };
+
+        if (bytes > 0)
+            Interlocked.Add(ref parsedGpuBufferBytes, bytes);
+    }
+
+    private static long QueryProcessDedicatedVramBytes(int pid)
+    {
+        if (pid <= 0)
+            return 0;
+
+        IntPtr query = IntPtr.Zero;
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            if (PdhOpenQuery(null, IntPtr.Zero, out query) != 0)
+                return 0;
+
+            var counterPath = $@"\GPU Process Memory(pid_{pid}_*)\Dedicated Usage";
+            if (PdhAddEnglishCounterW(query, counterPath, IntPtr.Zero, out var counter) != 0)
+                return 0;
+
+            if (PdhCollectQueryData(query) != 0)
+                return 0;
+
+            uint bufferSize = 0;
+            uint itemCount = 0;
+            const uint PDH_FMT_LARGE = 0x00000400;
+            const uint PDH_MORE_DATA = 0x800007D2;
+
+            var status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, ref bufferSize, ref itemCount, IntPtr.Zero);
+            if (status != PDH_MORE_DATA || bufferSize == 0)
+                return 0;
+
+            buffer = Marshal.AllocHGlobal((int)bufferSize);
+            status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, ref bufferSize, ref itemCount, buffer);
+            if (status != 0 || itemCount == 0)
+                return 0;
+
+            long total = 0;
+            var itemSize = Marshal.SizeOf<PdhFmtCounterValueItem>();
+            for (var i = 0; i < itemCount; i++)
+            {
+                var item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(IntPtr.Add(buffer, i * itemSize));
+                if (item.FmtValue.CStatus == 0 && item.FmtValue.LongValue > 0)
+                    total += item.FmtValue.LongValue;
+            }
+
+            return total;
+        }
+        catch
+        {
+            return 0;
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero)
+                Marshal.FreeHGlobal(buffer);
+            if (query != IntPtr.Zero)
+                PdhCloseQuery(query);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PdhFmtCounterValue
+    {
+        public uint CStatus;
+        public long LongValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PdhFmtCounterValueItem
+    {
+        public IntPtr SzName;
+        public PdhFmtCounterValue FmtValue;
+    }
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhOpenQuery(string? szDataSource, IntPtr dwUserData, out IntPtr phQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhAddEnglishCounterW(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCollectQueryData(IntPtr hQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhGetFormattedCounterArrayW(IntPtr hCounter, uint dwFormat, ref uint lpdwBufferSize, ref uint lpdwItemCount, IntPtr itemBuffer);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCloseQuery(IntPtr hQuery);
+
+    [GeneratedRegex(@"\b(?:Vulkan|CUDA|ROCm|SYCL|Metal)\d*\s+[^=]*buffer size\s*=\s*([\d.]+)\s*(MiB|GiB|MB|GB)", RegexOptions.IgnoreCase)]
+    private static partial Regex GpuBufferRegex();
 }

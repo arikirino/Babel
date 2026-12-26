@@ -44,5 +44,6 @@ public sealed record LoadedGlossary(
     string Language,
     string Description,
     bool IsBuiltIn,
+    bool OverridesBuiltIn,
     string FilePath,
     IReadOnlyList<GlossaryEntry> Entries);

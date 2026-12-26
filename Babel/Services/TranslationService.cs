@@ -148,16 +148,36 @@ public sealed partial class TranslationService : IDisposable
 
             var endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
             var messages = BuildMessages(trimmed, target, isHyMt, allowSameToken);
-            var temperature = config.Tone is TranslationTone.Casual or TranslationTone.Friendly ? 0.25 : 0.15;
-
-            var payload = new
-            {
-                model,
-                messages,
-                temperature,
-                max_tokens = 256,
-                stream = false,
-            };
+            object payload = isHyMt
+                ? new
+                {
+                    model,
+                    messages,
+                    temperature = config.Tone switch
+                    {
+                        TranslationTone.Casual or TranslationTone.Friendly => 0.45,
+                        TranslationTone.Literal => 0.25,
+                        _ => 0.35,
+                    },
+                    top_p = 0.6,
+                    top_k = 20,
+                    repeat_penalty = 1.05,
+                    max_tokens = 256,
+                    stream = false,
+                }
+                : new
+                {
+                    model,
+                    messages,
+                    temperature = config.Tone switch
+                    {
+                        TranslationTone.Casual or TranslationTone.Friendly => 0.2,
+                        TranslationTone.Literal => 0.1,
+                        _ => 0.15,
+                    },
+                    max_tokens = 256,
+                    stream = false,
+                };
 
             using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
@@ -247,21 +267,12 @@ public sealed partial class TranslationService : IDisposable
             ];
         }
 
-        var glossaryHint = config.IncludeFfxivGlossary ? glossary.BuildHint(text, target) : string.Empty;
+        var glossaryPairs = config.IncludeFfxivGlossary ? glossary.FindMatches(text, target) : [];
         var targetCode = TranslationOptions.NormalizeTargetCode(target);
         var styleHint = BuildStyleHint(config.Tone, targetCode);
 
         if (isHyMt)
-        {
-            // Keep HY-MT1.5 prompt tight and close to its trained template, with matching glossary + tone line
-            var parts = new List<string>(3);
-            if (!string.IsNullOrEmpty(glossaryHint))
-                parts.Add(glossaryHint);
-            parts.Add($"Translate the following segment into {target}, without additional explanation. {styleHint}");
-            parts.Add(text);
-
-            return [new { role = "user", content = string.Join("\n\n", parts) }];
-        }
+            return BuildHyMtMessages(text, target, targetCode, glossaryPairs);
 
         var sameRule = allowSameToken
             ? $"If the message is already in {target}, reply with ONLY the exact token [SAME]. Otherwise, translate"
@@ -271,8 +282,8 @@ public sealed partial class TranslationService : IDisposable
                   $"{sameRule} it and output ONLY the translation, with no quotes, notes, or explanations. " +
                   styleHint;
 
-        if (!string.IsNullOrEmpty(glossaryHint))
-            sys += " " + glossaryHint;
+        if (glossaryPairs.Count > 0)
+            sys += " Glossary: " + string.Join("; ", glossaryPairs.Select(p => $"{p.Source}={p.Target}")) + ".";
 
         return
         [
@@ -281,43 +292,124 @@ public sealed partial class TranslationService : IDisposable
         ];
     }
 
-    private static string BuildStyleHint(TranslationTone tone, string targetCode)
+    private object[] BuildHyMtMessages(
+        string text,
+        string target,
+        string targetCode,
+        IReadOnlyList<(string Source, string Target)> glossaryPairs)
+    {
+        var sb = new StringBuilder();
+        var isChineseTarget = targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+        if (isChineseTarget)
+        {
+            if (glossaryPairs.Count > 0)
+            {
+                sb.AppendLine("参考下面的翻译：");
+                foreach (var (src, dst) in glossaryPairs)
+                    sb.AppendLine($"{src} 翻译成 {dst}");
+            }
+
+            var zhName = targetCode == "zh-hant" ? "繁体中文" : "简体中文";
+            var zhCue = config.Tone switch
+            {
+                TranslationTone.Casual => "使用自然口语化的游戏聊天风格。",
+                TranslationTone.Friendly => "使用友好轻松的语气。",
+                TranslationTone.Polite => "使用礼貌得体的语气。",
+                TranslationTone.Raid => "使用简短的副本报点用语。",
+                _ => string.Empty,
+            };
+
+            sb.Append($"将以下文本翻译为{zhName}，注意只需要输出翻译后的结果，不要额外解释。");
+            if (!string.IsNullOrEmpty(zhCue))
+                sb.Append(zhCue);
+            sb.Append("\n\n");
+            sb.Append(text);
+        }
+        else
+        {
+            if (glossaryPairs.Count > 0)
+            {
+                sb.AppendLine("Refer to the following glossary:");
+                foreach (var (src, dst) in glossaryPairs)
+                    sb.AppendLine($"{src} -> {dst}");
+                sb.AppendLine();
+            }
+
+            sb.Append($"Translate the following segment into {target}, without additional explanation.");
+            var cue = BuildHyMtStyleCue(config.Tone, targetCode);
+            if (!string.IsNullOrEmpty(cue))
+                sb.Append('\n').Append(cue);
+            sb.Append("\n\n");
+            sb.Append(text);
+        }
+
+        return [new { role = "user", content = sb.ToString() }];
+    }
+
+    private static string BuildHyMtStyleCue(TranslationTone tone, string targetCode)
     {
         if (targetCode == "ja")
         {
             return tone switch
             {
-                TranslationTone.Casual => "Style: natural, relaxed FFXIV in-game Japanese chat (friendly casual tone, not stiff or textbook; use common game phrasing).",
-                TranslationTone.Friendly => "Style: warm, friendly FFXIV chat Japanese (soft よろしくです/〜ね vibe, approachable, never stiff).",
-                TranslationTone.Polite => "Style: polite, respectful Japanese (clean です/ます form appropriate for JP party finder and tells).",
-                TranslationTone.Raid => "Style: concise JP raid callout shorthand (short, direct, natural macro/chat wording).",
-                TranslationTone.Literal => "Style: direct, faithful translation without adding extra slang.",
-                _ => "Style: natural, relaxed FFXIV in-game Japanese chat.",
+                TranslationTone.Casual => "Stay strictly faithful to the original meaning; use natural casual Japanese (plain form, avoid stiff textbook phrasing).",
+                TranslationTone.Friendly => "Stay strictly faithful to the original meaning; sound warm and natural rather than clinical or robotic, without adding extra words.",
+                TranslationTone.Polite => "Stay strictly faithful to the original meaning; use natural polite です/ます Japanese.",
+                TranslationTone.Raid => "Stay strictly faithful to the original meaning; use concise FFXIV Japanese raid phrasing.",
+                _ => string.Empty,
+            };
+        }
+
+        return tone switch
+        {
+            TranslationTone.Casual => "Stay strictly faithful to the original meaning; use relaxed everyday chat phrasing without adding or changing details.",
+            TranslationTone.Friendly => "Stay strictly faithful to the original meaning; sound natural and warm rather than clinical or robotic, without adding extra words.",
+            TranslationTone.Polite => "Stay strictly faithful to the original meaning; use polite, natural phrasing.",
+            TranslationTone.Raid => "Stay strictly faithful to the original meaning; use concise MMO raid callout terms.",
+            _ => string.Empty,
+        };
+    }
+
+    private static string BuildStyleHint(TranslationTone tone, string targetCode)
+    {
+        const string fidelity = "Stay very close to the original meaning (~95% faithful): do not invent details, add extra greetings, or rewrite proper nouns. ";
+
+        if (targetCode == "ja")
+        {
+            return fidelity + tone switch
+            {
+                TranslationTone.Casual => "Style: casual spoken Japanese chat (plain form, avoid stiff 私は/人々は or textbook wording).",
+                TranslationTone.Friendly => "Style: natural, warm Japanese that does not sound clinical or robotic (keep it close to the original).",
+                TranslationTone.Polite => "Style: clean polite Japanese (です/ます).",
+                TranslationTone.Raid => "Style: concise JP FFXIV raid callout phrasing.",
+                TranslationTone.Literal => "Style: direct, literal translation.",
+                _ => "Style: casual spoken Japanese chat.",
             };
         }
 
         if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
         {
             var script = targetCode == "zh-hant" ? "Traditional Chinese" : "Simplified Chinese";
-            return tone switch
+            return fidelity + tone switch
             {
-                TranslationTone.Casual => $"Style: natural, casual FFXIV gamer {script} chat (everyday wording, relaxed, never stiff or textbook).",
-                TranslationTone.Friendly => $"Style: warm, friendly FFXIV {script} chat.",
-                TranslationTone.Polite => $"Style: polite, courteous {script}.",
-                TranslationTone.Raid => $"Style: concise FFXIV raid callout {script} shorthand.",
-                TranslationTone.Literal => $"Style: direct, faithful {script} translation without adding extra slang.",
-                _ => $"Style: natural, casual FFXIV gamer {script} chat.",
+                TranslationTone.Casual => $"Style: natural casual {script} chat.",
+                TranslationTone.Friendly => $"Style: natural, warm {script} that does not sound clinical or robotic.",
+                TranslationTone.Polite => $"Style: polite, natural {script}.",
+                TranslationTone.Raid => $"Style: concise FFXIV raid callout {script}.",
+                TranslationTone.Literal => $"Style: direct, literal {script} translation.",
+                _ => $"Style: natural casual {script} chat.",
             };
         }
 
-        return tone switch
+        return fidelity + tone switch
         {
-            TranslationTone.Casual => "Style: natural, casual in-game MMO chat. Use contractions, relaxed phrasing, and everyday gamer tone (keep jokes/laughter natural like 'lol'). Never sound formal, stiff, or textbook.",
-            TranslationTone.Friendly => "Style: warm, friendly, approachable in-game chat (polite without sounding stiff or corporate).",
-            TranslationTone.Polite => "Style: courteous, polite phrasing while staying natural.",
-            TranslationTone.Raid => "Style: ultra-concise raid callout shorthand (e.g. tb, mit, kb, spread, stack, invuln, swap, pf), no fluff.",
-            TranslationTone.Literal => "Style: direct, faithful translation keeping original wording and structure closely without adding slang.",
-            _ => "Style: natural, casual in-game MMO chat.",
+            TranslationTone.Casual => "Style: relaxed everyday chat phrasing (natural contractions, not stiff or textbook).",
+            TranslationTone.Friendly => "Style: natural and warm rather than clinical or robotic, while staying very close to the original wording.",
+            TranslationTone.Polite => "Style: polite and natural phrasing.",
+            TranslationTone.Raid => "Style: concise MMO raid callout shorthand (e.g. tb, mit, kb, spread, stack).",
+            TranslationTone.Literal => "Style: direct, literal translation.",
+            _ => "Style: relaxed everyday chat phrasing.",
         };
     }
 

@@ -14,6 +14,7 @@ public sealed class ConfigWindow : Window
     {
         Translate,
         Languages,
+        Glossaries,
         Channels,
         Output,
         Model,
@@ -23,6 +24,7 @@ public sealed class ConfigWindow : Window
     [
         (NavPage.Translate, "Translate", true),
         (NavPage.Languages, "Languages", false),
+        (NavPage.Glossaries, "Glossaries", false),
         (NavPage.Channels, "Channels", false),
         (NavPage.Output, "Output", false),
         (NavPage.Model, "Model", false),
@@ -68,10 +70,31 @@ public sealed class ConfigWindow : Window
     private bool isChecking;
     private bool focusComposeInput;
 
-    // Glossary import input
+    // Glossary editor state
     private string glossaryImportPath = string.Empty;
     private string glossaryMessage = string.Empty;
     private bool glossaryMessageIsError;
+    private string selectedGlossaryId = string.Empty;
+    private string editTargetGlossaryId = GlossaryManager.DefaultCustomGlossaryId;
+    private int? editingEntryIndex;
+    private string wordInput = string.Empty;
+    private string meaningInput = string.Empty;
+    private string aliasesInput = string.Empty;
+    private bool exactWordOnly;
+    private string glossarySearch = string.Empty;
+    private bool showNewListForm;
+    private string newListName = string.Empty;
+    private int newListLangIdx;
+    private string confirmDeleteListId = string.Empty;
+
+    private static readonly (string Code, string Label)[] GlossaryLanguageOptions =
+    [
+        ("custom", "Any (both ways)"),
+        ("ja", "Japanese"),
+        ("zh", "Chinese"),
+        ("ko", "Korean"),
+        ("en", "English"),
+    ];
 
     // Target language custom input toggle
     private bool customIncomingTarget;
@@ -149,6 +172,9 @@ public sealed class ConfigWindow : Window
                         break;
                     case NavPage.Languages:
                         DrawLanguagesPage();
+                        break;
+                    case NavPage.Glossaries:
+                        DrawGlossariesPage();
                         break;
                     case NavPage.Channels:
                         DrawChannelsPage();
@@ -505,100 +531,25 @@ public sealed class ConfigWindow : Window
             ImGui.Indent(8f);
 
             var glossaryOn = config.IncludeFfxivGlossary;
-            if (ImGui.Checkbox("Use FFXIV glossaries", ref glossaryOn))
+            if (ImGui.Checkbox("Use FFXIV & custom glossaries", ref glossaryOn))
             {
                 config.IncludeFfxivGlossary = glossaryOn;
                 config.Save();
                 glossary.BumpRevision();
                 translator.ClearCache();
             }
-            Tooltip("Uses FFXIV raid, job, and slang terms when they appear in chat.");
+            Tooltip("Applies FFXIV terms and your custom words automatically during translation.");
 
-            using (ImRaii.Disabled(!config.IncludeFfxivGlossary))
-            {
-                var loaded = glossary.Glossaries;
-                if (loaded.Count == 0)
-                {
-                    ImGui.TextDisabled("No glossary files loaded.");
-                }
-                else
-                {
-                    using var tbl = ImRaii.Table("##GlossaryList", 3, ImGuiTableFlags.SizingStretchProp);
-                    if (tbl.Success)
-                    {
-                        ImGui.TableSetupColumn("Glossary", ImGuiTableColumnFlags.WidthStretch);
-                        ImGui.TableSetupColumn("Lang", ImGuiTableColumnFlags.WidthFixed, 54);
-                        ImGui.TableSetupColumn("Terms", ImGuiTableColumnFlags.WidthFixed, 52);
+            var loaded = glossary.Glossaries;
+            var activeLists = loaded.Count(g => !config.DisabledGlossaryIds.Contains(g.Id));
+            var activeTerms = loaded.Where(g => !config.DisabledGlossaryIds.Contains(g.Id)).Sum(g => g.Entries.Count);
+            ImGui.SameLine(0, 12);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled($"{activeLists} active ({activeTerms} words)");
 
-                        foreach (var g in loaded)
-                        {
-                            ImGui.TableNextRow();
-                            ImGui.TableNextColumn();
-                            var enabled = !config.DisabledGlossaryIds.Contains(g.Id);
-                            if (ImGui.Checkbox($"{g.Name}##gl_{g.Id}", ref enabled))
-                            {
-                                if (enabled) config.DisabledGlossaryIds.Remove(g.Id);
-                                else config.DisabledGlossaryIds.Add(g.Id);
-                                config.Save();
-                                glossary.BumpRevision();
-                                translator.ClearCache();
-                            }
-                            var tip = string.IsNullOrEmpty(g.Description) ? g.FilePath : $"{g.Description}\n{(g.IsBuiltIn ? "Built-in" : "Custom")}: {g.FilePath}";
-                            Tooltip(tip);
-
-                            ImGui.TableNextColumn();
-                            ImGui.AlignTextToFramePadding();
-                            ImGui.TextDisabled(g.Language.ToUpperInvariant());
-
-                            ImGui.TableNextColumn();
-                            ImGui.AlignTextToFramePadding();
-                            ImGui.TextDisabled($"{g.Entries.Count}");
-                        }
-                    }
-                }
-
-                ImGui.Spacing();
-                if (ImGui.SmallButton("Reload"))
-                {
-                    glossary.Reload();
-                    translator.ClearCache();
-                    glossaryMessage = glossary.LastStatus;
-                    glossaryMessageIsError = false;
-                }
-                ImGui.SameLine(0, 6);
-                if (ImGui.SmallButton("Open folder"))
-                    glossary.OpenUserFolder();
-                ImGui.SameLine(0, 6);
-                if (ImGui.SmallButton("New custom template"))
-                {
-                    glossary.CreateSampleCustomGlossary();
-                    glossaryMessage = "Template ready in custom glossaries folder.";
-                    glossaryMessageIsError = false;
-                }
-                Tooltip("Creates custom-example.json in your Babel config folder and opens it.");
-
-                ImGui.Spacing();
-                ImGui.SetNextItemWidth(-76f);
-                ImGui.InputTextWithHint("##ImportGlossary", "Path to .json glossary file...", ref glossaryImportPath, 512);
-                ImGui.SameLine(0, 4);
-                using (ImRaii.Disabled(string.IsNullOrWhiteSpace(glossaryImportPath)))
-                {
-                    if (ImGui.Button("Import", new Vector2(-1, 0)))
-                    {
-                        var ok = glossary.TryImportFile(glossaryImportPath.Trim().Trim('"'), out var msg);
-                        glossaryMessage = msg;
-                        glossaryMessageIsError = !ok;
-                        if (ok)
-                        {
-                            translator.ClearCache();
-                            glossaryImportPath = string.Empty;
-                        }
-                    }
-                }
-
-                if (!string.IsNullOrEmpty(glossaryMessage))
-                    ImGui.TextColored(glossaryMessageIsError ? Red : Muted, glossaryMessage);
-            }
+            ImGui.SameLine(0, 10);
+            if (ImGui.SmallButton("Manage words..."))
+                activePage = NavPage.Glossaries;
 
             ImGui.Unindent(8f);
             ImGui.Spacing();
@@ -630,6 +581,525 @@ public sealed class ConfigWindow : Window
             }
 
             ImGui.Unindent(8f);
+        }
+    }
+
+    private void DrawGlossariesPage()
+    {
+        var glossaryOn = config.IncludeFfxivGlossary;
+        if (ImGui.Checkbox("Use glossaries", ref glossaryOn))
+        {
+            config.IncludeFfxivGlossary = glossaryOn;
+            config.Save();
+            glossary.BumpRevision();
+            translator.ClearCache();
+        }
+        Tooltip("Applies FFXIV terms and your custom words automatically during translation.");
+
+        ImGui.SameLine(0, 14);
+        if (ImGui.SmallButton("Reload"))
+        {
+            glossary.Reload();
+            translator.ClearCache();
+            glossaryMessage = glossary.LastStatus;
+            glossaryMessageIsError = false;
+        }
+        ImGui.SameLine(0, 6);
+        if (ImGui.SmallButton("Open folder"))
+            glossary.OpenUserFolder();
+        Tooltip("Open your custom glossaries folder in File Explorer to back up or share .json files.");
+
+        ImGui.SameLine(0, 6);
+        if (ImGui.SmallButton(showNewListForm ? "Cancel new list" : "+ New list"))
+        {
+            showNewListForm = !showNewListForm;
+            newListName = string.Empty;
+            newListLangIdx = 0;
+        }
+
+        if (showNewListForm)
+        {
+            ImGui.Spacing();
+            using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.11f, 0.10f, 0.16f, 0.85f)))
+            using (var box = ImRaii.Child("##NewGlossaryBox", new Vector2(-1, 44f), true))
+            {
+                if (box.Success)
+                {
+                    ImGui.SetNextItemWidth(180f);
+                    var createEnter = ImGui.InputTextWithHint("##NewListName", "List name (e.g. Static Terms)", ref newListName, 64, ImGuiInputTextFlags.EnterReturnsTrue);
+                    ImGui.SameLine(0, 6);
+                    ImGui.SetNextItemWidth(130f);
+                    using (var combo = ImRaii.Combo("##NewListLang", GlossaryLanguageOptions[newListLangIdx].Label))
+                    {
+                        if (combo.Success)
+                        {
+                            for (var i = 0; i < GlossaryLanguageOptions.Length; i++)
+                            {
+                                if (ImGui.Selectable(GlossaryLanguageOptions[i].Label, i == newListLangIdx))
+                                    newListLangIdx = i;
+                            }
+                        }
+                    }
+                    ImGui.SameLine(0, 6);
+                    using (ImRaii.Disabled(string.IsNullOrWhiteSpace(newListName)))
+                    {
+                        if (ImGui.Button("Create", new Vector2(68, 0)) || (createEnter && !string.IsNullOrWhiteSpace(newListName)))
+                        {
+                            var ok = glossary.CreateCustomGlossary(newListName, GlossaryLanguageOptions[newListLangIdx].Code, string.Empty, out var createdId, out var msg);
+                            glossaryMessage = msg;
+                            glossaryMessageIsError = !ok;
+                            if (ok)
+                            {
+                                selectedGlossaryId = createdId;
+                                editTargetGlossaryId = createdId;
+                                showNewListForm = false;
+                                newListName = string.Empty;
+                                translator.ClearCache();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ImGui.Spacing();
+
+        var loaded = glossary.Glossaries;
+        var editableLists = loaded.Where(g => !g.IsBuiltIn).ToList();
+
+        if (string.IsNullOrEmpty(selectedGlossaryId) || !loaded.Any(g => g.Id.Equals(selectedGlossaryId, StringComparison.OrdinalIgnoreCase)))
+            selectedGlossaryId = loaded.FirstOrDefault()?.Id ?? string.Empty;
+
+        if (!editableLists.Any(g => g.Id.Equals(editTargetGlossaryId, StringComparison.OrdinalIgnoreCase)))
+            editTargetGlossaryId = editableLists.FirstOrDefault()?.Id ?? GlossaryManager.DefaultCustomGlossaryId;
+
+        using (ImRaii.Disabled(!config.IncludeFfxivGlossary))
+        {
+            // Quick Add / Edit Word card
+            DrawGlossaryWordForm(editableLists);
+
+            if (!string.IsNullOrEmpty(glossaryMessage))
+            {
+                ImGui.TextColored(glossaryMessageIsError ? Red : Green, glossaryMessage);
+                ImGui.Spacing();
+            }
+
+            // Glossary list selector
+            ImGui.TextUnformatted("Glossary Lists");
+            Tooltip("Check a list to enable it. Click a list to view, search, or edit its words.");
+            ImGui.Separator();
+
+            if (loaded.Count == 0)
+            {
+                ImGui.TextDisabled("No glossaries yet — add a word above to create My Custom Words.");
+            }
+            else
+            {
+                using (var tbl = ImRaii.Table("##GlossaryListsTable", 4, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.RowBg))
+                {
+                    if (tbl.Success)
+                    {
+                        ImGui.TableSetupColumn("On", ImGuiTableColumnFlags.WidthFixed, 28);
+                        ImGui.TableSetupColumn("List", ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn("Type", ImGuiTableColumnFlags.WidthFixed, 82);
+                        ImGui.TableSetupColumn("Words", ImGuiTableColumnFlags.WidthFixed, 54);
+
+                        foreach (var g in loaded)
+                        {
+                            ImGui.TableNextRow();
+                            ImGui.TableNextColumn();
+                            var enabled = !config.DisabledGlossaryIds.Contains(g.Id);
+                            if (ImGui.Checkbox($"##glon_{g.Id}", ref enabled))
+                            {
+                                if (enabled) config.DisabledGlossaryIds.Remove(g.Id);
+                                else config.DisabledGlossaryIds.Add(g.Id);
+                                config.Save();
+                                glossary.BumpRevision();
+                                translator.ClearCache();
+                            }
+
+                            ImGui.TableNextColumn();
+                            var isSel = g.Id.Equals(selectedGlossaryId, StringComparison.OrdinalIgnoreCase);
+                            if (ImGui.Selectable($"{g.Name}##glsel_{g.Id}", isSel))
+                            {
+                                selectedGlossaryId = g.Id;
+                                confirmDeleteListId = string.Empty;
+                                if (!g.IsBuiltIn)
+                                {
+                                    editTargetGlossaryId = g.Id;
+                                    editingEntryIndex = null;
+                                }
+                            }
+                            if (!string.IsNullOrEmpty(g.Description))
+                                Tooltip(g.Description);
+
+                            ImGui.TableNextColumn();
+                            if (g.IsBuiltIn)
+                                ImGui.TextDisabled("Built-in");
+                            else if (g.OverridesBuiltIn)
+                                ImGui.TextColored(Blue, "Customized");
+                            else
+                                ImGui.TextColored(Green, "Custom");
+
+                            ImGui.TableNextColumn();
+                            ImGui.TextDisabled($"{g.Entries.Count}");
+                        }
+                    }
+                }
+            }
+
+            ImGui.Spacing();
+
+            // Selected glossary words browser & editor
+            var selected = loaded.FirstOrDefault(g => g.Id.Equals(selectedGlossaryId, StringComparison.OrdinalIgnoreCase));
+            if (selected != null)
+            {
+                DrawSelectedGlossaryBrowser(selected);
+            }
+
+            ImGui.Spacing();
+            if (ImGui.CollapsingHeader("Import .json file##ImportGlossarySection"))
+            {
+                ImGui.Indent(8f);
+                ImGui.SetNextItemWidth(-76f);
+                ImGui.InputTextWithHint("##ImportGlossary", "Path to .json glossary file...", ref glossaryImportPath, 512);
+                ImGui.SameLine(0, 4);
+                using (ImRaii.Disabled(string.IsNullOrWhiteSpace(glossaryImportPath)))
+                {
+                    if (ImGui.Button("Import", new Vector2(-1, 0)))
+                    {
+                        var ok = glossary.TryImportFile(glossaryImportPath.Trim().Trim('"'), out var msg);
+                        glossaryMessage = msg;
+                        glossaryMessageIsError = !ok;
+                        if (ok)
+                        {
+                            translator.ClearCache();
+                            glossaryImportPath = string.Empty;
+                        }
+                    }
+                }
+                ImGui.Unindent(8f);
+            }
+        }
+    }
+
+    private void DrawGlossaryWordForm(List<LoadedGlossary> editableLists)
+    {
+        var isEditing = editingEntryIndex.HasValue;
+        var cardHeight = isEditing ? 116f : 112f;
+
+        using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.09f, 0.08f, 0.13f, 0.82f));
+        using var box = ImRaii.Child("##AddWordCard", new Vector2(-1, cardHeight), true);
+        if (!box.Success)
+            return;
+
+        var targetName = editableLists.FirstOrDefault(g => g.Id.Equals(editTargetGlossaryId, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? "My Custom Words";
+
+        if (isEditing)
+            ImGui.TextColored(Blue, $"Editing word in {targetName}");
+        else
+            ImGui.TextUnformatted("Add a word or definition");
+        Tooltip("Works in both directions for custom lists (e.g. ナスマッチャ ↔ Eggplant Matcha).");
+
+        var submit = false;
+        using (var pair = ImRaii.Table("##WordPairInputs", 2, ImGuiTableFlags.SizingStretchSame))
+        {
+            if (pair.Success)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.InputTextWithHint("##WordTerm", "Word or phrase (e.g. ナスマッチャ, 早ファイガ)", ref wordInput, 128, ImGuiInputTextFlags.EnterReturnsTrue))
+                    submit = true;
+
+                ImGui.TableNextColumn();
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.InputTextWithHint("##WordMeaning", "Translation / meaning (e.g. Eggplant Matcha)", ref meaningInput, 160, ImGuiInputTextFlags.EnterReturnsTrue))
+                    submit = true;
+            }
+        }
+
+        // Second row: optional aliases + exact-word checkbox + list picker + Save/Add button
+        ImGui.SetNextItemWidth(195f);
+        if (ImGui.InputTextWithHint("##WordAliases", "Also match (optional, comma-separated)", ref aliasesInput, 200, ImGuiInputTextFlags.EnterReturnsTrue))
+            submit = true;
+        Tooltip("Optional extra spellings or nicknames that should also map to this word.");
+
+        ImGui.SameLine(0, 8);
+        ImGui.Checkbox("Whole word##WordExact", ref exactWordOnly);
+        Tooltip("Only match when surrounded by spaces or punctuation (useful for 1-character or short words).");
+
+        ImGui.SameLine(0, 8);
+        var btnWidth = isEditing ? 128f : 86f;
+        var comboWidth = Math.Max(105f, ImGui.GetContentRegionAvail().X - btnWidth - 8f);
+        ImGui.SetNextItemWidth(comboWidth);
+        using (var combo = ImRaii.Combo("##WordTargetList", targetName))
+        {
+            if (combo.Success)
+            {
+                if (editableLists.Count == 0)
+                {
+                    if (ImGui.Selectable("My Custom Words", true))
+                        editTargetGlossaryId = GlossaryManager.DefaultCustomGlossaryId;
+                }
+                else
+                {
+                    foreach (var g in editableLists)
+                    {
+                        var sel = g.Id.Equals(editTargetGlossaryId, StringComparison.OrdinalIgnoreCase);
+                        if (ImGui.Selectable($"{g.Name}##wtgt_{g.Id}", sel))
+                        {
+                            editTargetGlossaryId = g.Id;
+                            editingEntryIndex = null;
+                        }
+                    }
+                }
+            }
+        }
+
+        ImGui.SameLine(0, 6);
+        var canSave = !string.IsNullOrWhiteSpace(wordInput) && !string.IsNullOrWhiteSpace(meaningInput);
+        using (ImRaii.Disabled(!canSave))
+        {
+            if (ImGui.Button(isEditing ? "Save" : "Add word", new Vector2(isEditing ? 62f : btnWidth, 0)) || (submit && canSave))
+                SaveWordFromForm();
+        }
+
+        if (isEditing)
+        {
+            ImGui.SameLine(0, 4);
+            if (ImGui.Button("Cancel", new Vector2(60f, 0)))
+                ClearWordForm();
+        }
+    }
+
+    private void SaveWordFromForm()
+    {
+        var targetId = editTargetGlossaryId;
+        if (string.IsNullOrWhiteSpace(targetId)
+            || !glossary.Glossaries.Any(g => !g.IsBuiltIn && g.Id.Equals(targetId, StringComparison.OrdinalIgnoreCase)))
+        {
+            targetId = glossary.EnsureDefaultUserGlossary();
+            editTargetGlossaryId = targetId;
+        }
+
+        var aliases = string.IsNullOrWhiteSpace(aliasesInput)
+            ? null
+            : aliasesInput.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var entry = new GlossaryEntry
+        {
+            Term = wordInput.Trim(),
+            Meaning = meaningInput.Trim(),
+            Match = exactWordOnly ? "standalone" : null,
+            EnAliases = aliases,
+        };
+
+        var ok = glossary.AddOrUpdateEntry(targetId, editingEntryIndex, entry, out var msg);
+        glossaryMessage = msg;
+        glossaryMessageIsError = !ok;
+        if (ok)
+        {
+            selectedGlossaryId = targetId;
+            translator.ClearCache();
+            ClearWordForm();
+        }
+    }
+
+    private void ClearWordForm()
+    {
+        wordInput = string.Empty;
+        meaningInput = string.Empty;
+        aliasesInput = string.Empty;
+        exactWordOnly = false;
+        editingEntryIndex = null;
+    }
+
+    private void DrawSelectedGlossaryBrowser(LoadedGlossary selected)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted($"{selected.Name} ({selected.Entries.Count})");
+
+        ImGui.SameLine(0, 10);
+        if (selected.IsBuiltIn)
+        {
+            if (ImGui.SmallButton("Customize list"))
+            {
+                var ok = glossary.DuplicateBuiltInToUser(selected.Id, out var msg);
+                glossaryMessage = msg;
+                glossaryMessageIsError = !ok;
+                if (ok)
+                {
+                    editTargetGlossaryId = selected.Id;
+                    translator.ClearCache();
+                }
+            }
+            Tooltip("Creates an editable copy of this built-in list so you can edit or delete any word in it.");
+        }
+        else if (selected.OverridesBuiltIn)
+        {
+            if (ImGui.SmallButton("Reset to default"))
+            {
+                var ok = glossary.ResetBuiltInOverride(selected.Id, out var msg);
+                glossaryMessage = msg;
+                glossaryMessageIsError = !ok;
+                if (ok)
+                {
+                    editingEntryIndex = null;
+                    translator.ClearCache();
+                }
+            }
+            Tooltip("Discards your edits to this built-in list and restores the default terms.");
+        }
+        else
+        {
+            if (confirmDeleteListId == selected.Id)
+            {
+                using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
+                {
+                    if (ImGui.SmallButton("Confirm delete"))
+                    {
+                        var ok = glossary.DeleteCustomGlossary(selected.Id, out var msg);
+                        glossaryMessage = msg;
+                        glossaryMessageIsError = !ok;
+                        confirmDeleteListId = string.Empty;
+                        if (ok)
+                        {
+                            editingEntryIndex = null;
+                            selectedGlossaryId = string.Empty;
+                            translator.ClearCache();
+                        }
+                    }
+                }
+                ImGui.SameLine(0, 4);
+                if (ImGui.SmallButton("Cancel"))
+                    confirmDeleteListId = string.Empty;
+            }
+            else
+            {
+                using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
+                {
+                    if (ImGui.SmallButton("Delete list"))
+                        confirmDeleteListId = selected.Id;
+                }
+            }
+        }
+
+        // Search box
+        var hasSearch = !string.IsNullOrWhiteSpace(glossarySearch);
+        ImGui.SetNextItemWidth(hasSearch ? -64f : -1f);
+        ImGui.InputTextWithHint("##GlossarySearch", "Search words or meanings...", ref glossarySearch, 128);
+        if (hasSearch)
+        {
+            ImGui.SameLine(0, 4);
+            if (ImGui.Button("Clear", new Vector2(-1, 0)))
+                glossarySearch = string.Empty;
+        }
+
+        var query = glossarySearch.Trim();
+        var filtered = new List<(int Index, GlossaryEntry Entry)>();
+        for (var i = 0; i < selected.Entries.Count; i++)
+        {
+            var e = selected.Entries[i];
+            if (string.IsNullOrEmpty(query)
+                || e.Term.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || e.Meaning.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (e.EnAliases != null && e.EnAliases.Any(a => a.Contains(query, StringComparison.OrdinalIgnoreCase))))
+            {
+                filtered.Add((i, e));
+            }
+        }
+
+        if (!string.IsNullOrEmpty(query))
+            ImGui.TextDisabled($"Showing {filtered.Count} of {selected.Entries.Count}");
+
+        var tableHeight = Math.Max(150f, ImGui.GetContentRegionAvail().Y - 34f);
+        using var tableBox = ImRaii.Child("##GlossaryEntriesScroll", new Vector2(-1, tableHeight), true);
+        if (!tableBox.Success)
+            return;
+
+        if (filtered.Count == 0)
+        {
+            ImGui.TextDisabled(selected.Entries.Count == 0 ? "No words in this list yet — add one above." : "No matching words.");
+            return;
+        }
+
+        using var tbl = ImRaii.Table("##GlossaryEntriesTable", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp);
+        if (!tbl.Success)
+            return;
+
+        ImGui.TableSetupColumn("Word", ImGuiTableColumnFlags.WidthStretch, 0.28f);
+        ImGui.TableSetupColumn("Translation / Meaning", ImGuiTableColumnFlags.WidthStretch, 0.38f);
+        ImGui.TableSetupColumn("Also matches", ImGuiTableColumnFlags.WidthStretch, 0.20f);
+        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, selected.IsBuiltIn ? 66f : 74f);
+        ImGui.TableHeadersRow();
+
+        var deleteIdx = -1;
+        foreach (var (idx, entry) in filtered)
+        {
+            ImGui.TableNextRow();
+            using var _ = ImRaii.PushId(idx);
+
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(entry.Term);
+
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(entry.Meaning);
+
+            ImGui.TableNextColumn();
+            if (entry.EnAliases is { Length: > 0 })
+                ImGui.TextDisabled(string.Join(", ", entry.EnAliases));
+
+            ImGui.TableNextColumn();
+            if (selected.IsBuiltIn)
+            {
+                if (ImGui.SmallButton("Override"))
+                {
+                    editTargetGlossaryId = GlossaryManager.DefaultCustomGlossaryId;
+                    editingEntryIndex = null;
+                    wordInput = entry.Term;
+                    meaningInput = entry.Meaning;
+                    aliasesInput = entry.EnAliases is { Length: > 0 } ? string.Join(", ", entry.EnAliases) : string.Empty;
+                    exactWordOnly = string.Equals(entry.Match, "standalone", StringComparison.OrdinalIgnoreCase);
+                    glossaryMessage = $"Loaded '{entry.Term}' — edit it above and click Add word to override it.";
+                    glossaryMessageIsError = false;
+                }
+                Tooltip("Copy this word into My Custom Words with your own definition.");
+            }
+            else
+            {
+                if (ImGui.SmallButton("Edit"))
+                {
+                    editTargetGlossaryId = selected.Id;
+                    editingEntryIndex = idx;
+                    wordInput = entry.Term;
+                    meaningInput = entry.Meaning;
+                    aliasesInput = entry.EnAliases is { Length: > 0 } ? string.Join(", ", entry.EnAliases) : string.Empty;
+                    exactWordOnly = string.Equals(entry.Match, "standalone", StringComparison.OrdinalIgnoreCase);
+                }
+                ImGui.SameLine(0, 4);
+                using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
+                {
+                    if (ImGui.SmallButton("Del"))
+                        deleteIdx = idx;
+                }
+            }
+        }
+
+        if (deleteIdx >= 0)
+        {
+            var ok = glossary.DeleteEntry(selected.Id, deleteIdx, out var msg);
+            glossaryMessage = msg;
+            glossaryMessageIsError = !ok;
+            if (ok)
+            {
+                if (editingEntryIndex == deleteIdx)
+                    ClearWordForm();
+                else if (editingEntryIndex > deleteIdx)
+                    editingEntryIndex--;
+                translator.ClearCache();
+            }
         }
     }
 
