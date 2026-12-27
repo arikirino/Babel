@@ -245,7 +245,9 @@ public sealed partial class TranslationService : IDisposable
                 localServer.GetBaseUrl(),
                 "local-model",
                 string.Empty,
-                string.IsNullOrWhiteSpace(config.CustomGgufPath) && ModelPresets.GetLocalPreset(config.SelectedLocalPresetId).IsHyMt),
+                string.IsNullOrWhiteSpace(config.CustomGgufPath)
+                    ? ModelPresets.GetLocalPreset(config.SelectedLocalPresetId).IsHyMt
+                    : Path.GetFileName(config.CustomGgufPath).Contains("hy-mt", StringComparison.OrdinalIgnoreCase)),
             BackendMode.ExternalLocal => (
                 config.ExternalBaseUrl,
                 config.ExternalModel,
@@ -278,10 +280,11 @@ public sealed partial class TranslationService : IDisposable
 
         var glossaryPairs = config.IncludeFfxivGlossary ? glossary.FindMatches(text, target) : [];
         var targetCode = TranslationOptions.NormalizeTargetCode(target);
-        var styleHint = BuildStyleHint(config.Tone, targetCode);
 
         if (isHyMt)
             return BuildHyMtMessages(text, target, targetCode, glossaryPairs);
+
+        var styleHint = BuildStyleHint(config.Tone, targetCode);
 
         var sameRule = allowSameToken
             ? $"If the message is already in {target}, reply with ONLY the exact token [SAME]. Otherwise, translate"
@@ -301,7 +304,7 @@ public sealed partial class TranslationService : IDisposable
         ];
     }
 
-    private object[] BuildHyMtMessages(
+    private static object[] BuildHyMtMessages(
         string text,
         string target,
         string targetCode,
@@ -310,86 +313,35 @@ public sealed partial class TranslationService : IDisposable
         var sb = new StringBuilder();
         var isChineseTarget = targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
-        if (isChineseTarget)
+        // Stick strictly to HY-MT1.5's trained templates: extra style instructions after
+        // the prompt line get translated as if they were the user's message.
+        if (glossaryPairs.Count > 0 || isChineseTarget)
         {
-            var isTrad = targetCode == "zh-hant";
-
             if (glossaryPairs.Count > 0)
             {
-                sb.AppendLine(isTrad ? "參考下面的翻譯：" : "参考下面的翻译：");
+                sb.Append("参考下面的翻译：\n");
                 foreach (var (src, dst) in glossaryPairs)
-                    sb.AppendLine(isTrad ? $"{src} 翻譯成 {dst}" : $"{src} 翻译成 {dst}");
+                    sb.Append($"{src} 翻译成 {dst}\n");
+                sb.Append('\n');
             }
 
-            var zhCue = isTrad
-                ? config.Tone switch
-                {
-                    TranslationTone.Casual => "使用自然口語化的遊戲聊天風格。",
-                    TranslationTone.Friendly => "使用友好輕鬆的語氣。",
-                    TranslationTone.Polite => "使用禮貌得體的語氣。",
-                    TranslationTone.Raid => "使用簡短的副本報點用語。",
-                    _ => string.Empty,
-                }
-                : config.Tone switch
-                {
-                    TranslationTone.Casual => "使用自然口语化的游戏聊天风格。",
-                    TranslationTone.Friendly => "使用友好轻松的语气。",
-                    TranslationTone.Polite => "使用礼貌得体的语气。",
-                    TranslationTone.Raid => "使用简短的副本报点用语。",
-                    _ => string.Empty,
-                };
+            var hyMtTarget = targetCode switch
+            {
+                "zh-hant" => "繁体中文",
+                "zh-hans" => "简体中文",
+                _ => target,
+            };
 
-            sb.Append(isTrad
-                ? "將以下文本翻譯為繁體中文，注意只需要輸出翻譯後的結果，不要額外解釋。"
-                : "将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释。");
-            if (!string.IsNullOrEmpty(zhCue))
-                sb.Append(zhCue);
-            sb.Append("\n\n");
+            sb.Append($"将以下文本翻译为{hyMtTarget}，注意只需要输出翻译后的结果，不要额外解释：\n\n");
             sb.Append(text);
         }
         else
         {
-            if (glossaryPairs.Count > 0)
-            {
-                sb.AppendLine("Refer to the following glossary:");
-                foreach (var (src, dst) in glossaryPairs)
-                    sb.AppendLine($"{src} -> {dst}");
-                sb.AppendLine();
-            }
-
-            sb.Append($"Translate the following segment into {target}, without additional explanation.");
-            var cue = BuildHyMtStyleCue(config.Tone, targetCode);
-            if (!string.IsNullOrEmpty(cue))
-                sb.Append('\n').Append(cue);
-            sb.Append("\n\n");
+            sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
             sb.Append(text);
         }
 
         return [new { role = "user", content = sb.ToString() }];
-    }
-
-    private static string BuildHyMtStyleCue(TranslationTone tone, string targetCode)
-    {
-        if (targetCode == "ja")
-        {
-            return tone switch
-            {
-                TranslationTone.Casual => "Stay strictly faithful to the original meaning; use natural casual Japanese (plain form, avoid stiff textbook phrasing).",
-                TranslationTone.Friendly => "Stay strictly faithful to the original meaning; sound warm and natural rather than clinical or robotic, without adding extra words.",
-                TranslationTone.Polite => "Stay strictly faithful to the original meaning; use natural polite です/ます Japanese.",
-                TranslationTone.Raid => "Stay strictly faithful to the original meaning; use concise FFXIV Japanese raid phrasing.",
-                _ => string.Empty,
-            };
-        }
-
-        return tone switch
-        {
-            TranslationTone.Casual => "Stay strictly faithful to the original meaning; use relaxed everyday chat phrasing without adding or changing details.",
-            TranslationTone.Friendly => "Stay strictly faithful to the original meaning; sound natural and warm rather than clinical or robotic, without adding extra words.",
-            TranslationTone.Polite => "Stay strictly faithful to the original meaning; use polite, natural phrasing.",
-            TranslationTone.Raid => "Stay strictly faithful to the original meaning; use concise MMO raid callout terms.",
-            _ => string.Empty,
-        };
     }
 
     private static string BuildStyleHint(TranslationTone tone, string targetCode)

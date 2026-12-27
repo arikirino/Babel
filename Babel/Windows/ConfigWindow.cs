@@ -303,7 +303,7 @@ public sealed class ConfigWindow : Window
                     config.Save();
                 }
 
-                FormRow("Style", "Tone used for both incoming and outgoing chat.");
+                FormRow("Style", "Tone used for both incoming and outgoing chat. Best with Qwen or API models (HY-MT uses a fixed prompt).");
                 DrawToneCombo("##ComposeTone");
             }
         }
@@ -518,7 +518,7 @@ public sealed class ConfigWindow : Window
                     FormRow("Translate from", "Languages that get translated automatically.");
                     DrawSourceLanguageSelector();
 
-                    FormRow("Style", "Default is casual in-game chat. Used for incoming and outgoing text.");
+                    FormRow("Style", "Default is casual in-game chat. Best with Qwen or API models (HY-MT uses a fixed prompt).");
                     DrawToneCombo("##GlobalTone");
                 }
             }
