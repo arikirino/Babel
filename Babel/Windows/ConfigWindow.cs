@@ -57,6 +57,7 @@ public sealed class ConfigWindow : Window
     private readonly ChatSender chatSender;
     private readonly LogWindow logWindow;
     private readonly LiveChatWindow liveChatWindow;
+    private readonly Action openOnboarding;
 
     private NavPage activePage = NavPage.Translate;
 
@@ -113,7 +114,8 @@ public sealed class ConfigWindow : Window
         ChatMonitor chatMonitor,
         ChatSender chatSender,
         LogWindow logWindow,
-        LiveChatWindow liveChatWindow)
+        LiveChatWindow liveChatWindow,
+        Action openOnboarding)
         : base($"Babel v{typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "0.4.0"}###BabelConfigWindow")
     {
         this.config = config;
@@ -124,6 +126,7 @@ public sealed class ConfigWindow : Window
         this.chatSender = chatSender;
         this.logWindow = logWindow;
         this.liveChatWindow = liveChatWindow;
+        this.openOnboarding = openOnboarding;
 
         customIncomingTarget = !TranslationOptions.TargetLanguages.Any(t =>
             string.Equals(t.Value, config.TargetLanguage, StringComparison.OrdinalIgnoreCase));
@@ -216,12 +219,17 @@ public sealed class ConfigWindow : Window
             Tooltip("Stop the local AI and free GPU memory.");
         }
 
-        const float btnW = 78f;
+        const float guideW = 86f;
+        const float btnW = 74f;
         const float gap = 6f;
-        var totalW = btnW * 2 + gap;
+        var totalW = guideW + btnW * 2 + gap * 2;
         if (ImGui.GetContentRegionAvail().X > totalW + 8)
         {
             ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - totalW);
+            if (ImGui.Button("Setup Guide", new Vector2(guideW, 0)))
+                openOnboarding();
+            Tooltip("Replay the first-time setup guide.");
+            ImGui.SameLine(0, gap);
             if (ImGui.Button("Live Chat", new Vector2(btnW, 0)))
                 liveChatWindow.Toggle();
             ImGui.SameLine(0, gap);
@@ -275,6 +283,9 @@ public sealed class ConfigWindow : Window
                         ImGui.SameLine(0, 10);
                         if (ImGui.Button("Set up now"))
                             _ = localServer.SetupAndStartAsync(preset);
+                        ImGui.SameLine(0, 6);
+                        if (ImGui.Button("Setup guide"))
+                            openOnboarding();
                         ImGui.SameLine(0, 6);
                         if (ImGui.Button("Model settings"))
                             activePage = NavPage.Model;

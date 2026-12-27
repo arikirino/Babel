@@ -23,6 +23,8 @@ public sealed partial class TranslationService : IDisposable
 {
     private const int MaxOutgoingHistory = 10;
 
+    private sealed record ChatMessage(string role, string content);
+
     private readonly Configuration config;
     private readonly LocalServerManager localServer;
     private readonly GlossaryManager glossary;
@@ -147,67 +149,48 @@ public sealed partial class TranslationService : IDisposable
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "API key is empty.");
 
             var endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
-            var messages = BuildMessages(trimmed, target, isHyMt, allowSameToken);
-            object payload = isHyMt
-                ? new
-                {
-                    model,
-                    messages,
-                    temperature = config.Tone switch
-                    {
-                        TranslationTone.Casual or TranslationTone.Friendly => 0.45,
-                        TranslationTone.Literal => 0.25,
-                        _ => 0.35,
-                    },
-                    top_p = 0.6,
-                    top_k = 20,
-                    repeat_penalty = 1.05,
-                    max_tokens = 256,
-                    stream = false,
-                }
-                : new
-                {
-                    model,
-                    messages,
-                    temperature = config.Tone switch
-                    {
-                        TranslationTone.Casual or TranslationTone.Friendly => 0.2,
-                        TranslationTone.Literal => 0.1,
-                        _ => 0.15,
-                    },
-                    max_tokens = 256,
-                    stream = false,
-                };
+            var targetCode = TranslationOptions.NormalizeTargetCode(target);
+            var glossaryPairs = string.IsNullOrWhiteSpace(config.CustomPrompt) && config.IncludeFfxivGlossary
+                ? glossary.FindMatches(trimmed, target)
+                : [];
+            var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken);
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
-            {
-                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
-            };
+            var (translated, httpErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, messages, ct);
+            if (!string.IsNullOrEmpty(httpErr))
+                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, httpErr);
 
-            if (!string.IsNullOrWhiteSpace(apiKey))
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-
-            using var resp = await http.SendAsync(req, ct);
-            var body = await resp.Content.ReadAsStringAsync(ct);
-
-            if (!resp.IsSuccessStatusCode)
-            {
-                var err = $"HTTP {(int)resp.StatusCode}: {Truncate(body, 140)}";
-                log.Warning($"Translation request failed: {err}");
-                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, err);
-            }
-
-            var translated = ExtractContent(body);
             if (string.IsNullOrWhiteSpace(translated))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Model returned empty text.");
 
-            var targetCode = TranslationOptions.NormalizeTargetCode(target);
-            if (!string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase))
+            translated = PostProcess(trimmed, translated, targetCode);
+
+            // Self-healing retry if a small local model slipped into the wrong script
+            // (e.g. HY-MT outputting Chinese on a JP->EN line, or Qwen leaving source CJK in English)
+            if (string.IsNullOrWhiteSpace(config.CustomPrompt)
+                && !string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase)
+                && HasWrongScript(translated, targetCode))
             {
-                if (targetCode == "zh-hant")
-                    translated = ChineseScriptConverter.ToTraditional(translated);
-                else if (targetCode == "zh-hans")
-                    translated = ChineseScriptConverter.ToSimplified(translated);
+                var retryMessages = isHyMt
+                    ? BuildHyMtEnglishFallbackMessages(trimmed, target, glossaryPairs)
+                    : BuildRetryMessages(messages, target);
+
+                var (retried, retryErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, retryMessages, ct);
+                if (string.IsNullOrEmpty(retryErr) && !string.IsNullOrWhiteSpace(retried))
+                {
+                    var cleanedRetry = PostProcess(trimmed, retried, targetCode);
+                    if (!HasWrongScript(cleanedRetry, targetCode))
+                    {
+                        translated = cleanedRetry;
+                    }
+                    else if (isHyMt && glossaryPairs.Count > 0)
+                    {
+                        // Final clean retry without glossary hints if hints pulled the model off-script
+                        var bareMessages = BuildHyMtEnglishFallbackMessages(trimmed, target, []);
+                        var (bare, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, ct);
+                        if (string.IsNullOrEmpty(bareErr) && !string.IsNullOrWhiteSpace(bare))
+                            translated = PostProcess(trimmed, bare, targetCode);
+                    }
+                }
             }
 
             if (config.EnablePhraseCache)
@@ -262,7 +245,65 @@ public sealed partial class TranslationService : IDisposable
         };
     }
 
-    private object[] BuildMessages(string text, string target, bool isHyMt, bool allowSameToken)
+    private async Task<(string Content, string? Error)> SendCompletionAsync(
+        string endpoint,
+        string model,
+        string apiKey,
+        bool isHyMt,
+        ChatMessage[] messages,
+        CancellationToken ct)
+    {
+        object payload = isHyMt
+            ? new
+            {
+                model,
+                messages,
+                temperature = config.Tone == TranslationTone.Literal ? 0.2 : 0.3,
+                top_p = 0.6,
+                top_k = 20,
+                repeat_penalty = 1.05,
+                max_tokens = 256,
+                stream = false,
+            }
+            : new
+            {
+                model,
+                messages,
+                temperature = config.Tone == TranslationTone.Literal ? 0.1 : 0.15,
+                top_p = 0.8,
+                repeat_penalty = 1.05,
+                max_tokens = 256,
+                stream = false,
+            };
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
+        };
+
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        using var resp = await http.SendAsync(req, ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            var err = $"HTTP {(int)resp.StatusCode}: {Truncate(body, 140)}";
+            log.Warning($"Translation request failed: {err}");
+            return (string.Empty, err);
+        }
+
+        return (ExtractContent(body), null);
+    }
+
+    private ChatMessage[] BuildMessages(
+        string text,
+        string target,
+        string targetCode,
+        IReadOnlyList<(string Source, string Target)> glossaryPairs,
+        bool isHyMt,
+        bool allowSameToken)
     {
         var toneLabel = TranslationOptions.GetTone(config.Tone).Label;
 
@@ -273,13 +314,10 @@ public sealed partial class TranslationService : IDisposable
                 .Replace("{tone}", toneLabel);
             return
             [
-                new { role = "system", content = custom },
-                new { role = "user", content = text },
+                new ChatMessage("system", custom),
+                new ChatMessage("user", text),
             ];
         }
-
-        var glossaryPairs = config.IncludeFfxivGlossary ? glossary.FindMatches(text, target) : [];
-        var targetCode = TranslationOptions.NormalizeTargetCode(target);
 
         if (isHyMt)
             return BuildHyMtMessages(text, target, targetCode, glossaryPairs);
@@ -287,24 +325,65 @@ public sealed partial class TranslationService : IDisposable
         var styleHint = BuildStyleHint(config.Tone, targetCode);
 
         var sameRule = allowSameToken
-            ? $"If the message is already in {target}, reply with ONLY the exact token [SAME]. Otherwise, translate"
-            : "Translate";
+            ? $"If the message is already in {target}, reply with ONLY the exact token [SAME]. Otherwise, translate the entire message into {target}"
+            : $"Translate the entire message into {target}";
 
-        var sys = $"You translate Final Fantasy XIV player chat into {target}. " +
-                  $"{sameRule} it and output ONLY the translation, with no quotes, notes, or explanations. " +
-                  styleHint;
+        var sb = new StringBuilder();
+        sb.Append($"You are an expert Final Fantasy XIV chat translator. {sameRule}.\n");
+        sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Every non-jargon word must be in {target} (never leave source-language words mixed in; keep only standard FFXIV tags like MT/ST/H1/H2/D1-D4/AOE/BOSS/CD). Stay faithful to the original meaning without adding extra details.\n");
+        sb.Append(styleHint);
 
         if (glossaryPairs.Count > 0)
-            sys += " Glossary: " + string.Join("; ", glossaryPairs.Select(p => $"{p.Source}={p.Target}")) + ".";
+        {
+            sb.Append("\nFFXIV glossary (use naturally): ");
+            sb.Append(string.Join("; ", glossaryPairs.Select(p => $"{p.Source} = {p.Target}")));
+            sb.Append('.');
+        }
 
         return
         [
-            new { role = "system", content = sys },
-            new { role = "user", content = text },
+            new ChatMessage("system", sb.ToString()),
+            new ChatMessage("user", text),
         ];
     }
 
-    private static object[] BuildHyMtMessages(
+    private static ChatMessage[] BuildRetryMessages(ChatMessage[] originalMessages, string target)
+    {
+        if (originalMessages.Length == 2)
+        {
+            return
+            [
+                new ChatMessage("system", originalMessages[0].content + $"\nIMPORTANT: Your output MUST be strictly in {target} with zero untranslated characters from the source language."),
+                originalMessages[1],
+            ];
+        }
+
+        return originalMessages;
+    }
+
+    private static string GetHyMtChineseTargetName(string targetCode, string fallbackTarget) => targetCode switch
+    {
+        "en" => "英语",
+        "ja" => "日语",
+        "zh-hant" => "繁体中文",
+        "zh-hans" => "简体中文",
+        "ko" => "韩语",
+        "fr" => "法语",
+        "de" => "德语",
+        "es" => "西班牙语",
+        "pt" => "葡萄牙语",
+        "it" => "意大利语",
+        "ru" => "俄语",
+        "pl" => "波兰语",
+        "nl" => "荷兰语",
+        "th" => "泰语",
+        "vi" => "越南语",
+        "id" => "印尼语",
+        "tl" => "他加禄语",
+        _ => fallbackTarget,
+    };
+
+    private static ChatMessage[] BuildHyMtMessages(
         string text,
         string target,
         string targetCode,
@@ -313,25 +392,21 @@ public sealed partial class TranslationService : IDisposable
         var sb = new StringBuilder();
         var isChineseTarget = targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
 
-        // Stick strictly to HY-MT1.5's trained templates: extra style instructions after
-        // the prompt line get translated as if they were the user's message.
-        if (glossaryPairs.Count > 0 || isChineseTarget)
+        // Stick strictly to HY-MT1.5's trained templates and use Chinese target language names
+        // (英语/日语/简体中文/繁体中文) inside the Chinese terminology template so it never leaks Chinese.
+        if (glossaryPairs.Count > 0)
         {
-            if (glossaryPairs.Count > 0)
-            {
-                sb.Append("参考下面的翻译：\n");
-                foreach (var (src, dst) in glossaryPairs)
-                    sb.Append($"{src} 翻译成 {dst}\n");
-                sb.Append('\n');
-            }
+            sb.Append("参考下面的翻译：\n");
+            foreach (var (src, dst) in glossaryPairs)
+                sb.Append($"{src} 翻译成 {dst}\n");
 
-            var hyMtTarget = targetCode switch
-            {
-                "zh-hant" => "繁体中文",
-                "zh-hans" => "简体中文",
-                _ => target,
-            };
-
+            var hyMtTarget = GetHyMtChineseTargetName(targetCode, target);
+            sb.Append($"将以下文本翻译为{hyMtTarget}，注意只需要输出翻译后的结果，不要额外解释：\n");
+            sb.Append(text);
+        }
+        else if (isChineseTarget)
+        {
+            var hyMtTarget = GetHyMtChineseTargetName(targetCode, target);
             sb.Append($"将以下文本翻译为{hyMtTarget}，注意只需要输出翻译后的结果，不要额外解释：\n\n");
             sb.Append(text);
         }
@@ -341,53 +416,146 @@ public sealed partial class TranslationService : IDisposable
             sb.Append(text);
         }
 
-        return [new { role = "user", content = sb.ToString() }];
+        return [new ChatMessage("user", sb.ToString())];
+    }
+
+    private static ChatMessage[] BuildHyMtEnglishFallbackMessages(
+        string text,
+        string target,
+        IReadOnlyList<(string Source, string Target)> glossaryPairs)
+    {
+        var sb = new StringBuilder();
+        if (glossaryPairs.Count > 0)
+        {
+            sb.Append("Refer to the following translation:\n");
+            foreach (var (src, dst) in glossaryPairs)
+                sb.Append($"{src} -> {dst}\n");
+            sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
+            sb.Append(text);
+        }
+        else
+        {
+            sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
+            sb.Append(text);
+        }
+
+        return [new ChatMessage("user", sb.ToString())];
     }
 
     private static string BuildStyleHint(TranslationTone tone, string targetCode)
     {
-        const string fidelity = "Stay very close to the original meaning (~95% faithful): do not invent details, add extra greetings, or rewrite proper nouns. ";
-
         if (targetCode == "ja")
         {
-            return fidelity + tone switch
+            return tone switch
             {
-                TranslationTone.Casual => "Style: casual spoken Japanese chat (plain form, avoid stiff 私は/人々は or textbook wording).",
-                TranslationTone.Friendly => "Style: natural, warm Japanese that does not sound clinical or robotic (keep it close to the original).",
-                TranslationTone.Polite => "Style: clean polite Japanese (です/ます).",
-                TranslationTone.Raid => "Style: concise JP FFXIV raid callout phrasing.",
-                TranslationTone.Literal => "Style: direct, literal translation.",
-                _ => "Style: casual spoken Japanese chat.",
+                TranslationTone.Casual => "Use natural casual Japanese gamer chat (plain form, avoid stiff 私は/あなたの).",
+                TranslationTone.Friendly => "Use warm, friendly Japanese chat.",
+                TranslationTone.Polite => "Use polite, natural Japanese (です/ます).",
+                TranslationTone.Raid => "Use concise JP FFXIV raid callout phrasing.",
+                TranslationTone.Literal => "Translate directly and faithfully.",
+                _ => "Use natural casual Japanese gamer chat.",
             };
         }
 
         if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
         {
             var isTrad = targetCode == "zh-hant";
-            var script = isTrad ? "Traditional Chinese" : "Simplified Chinese";
-            var scriptRule = isTrad
-                ? "Always output Traditional Chinese characters (繁體中文), never Simplified Chinese. "
-                : "Always output Simplified Chinese characters (简体中文). ";
-            return fidelity + scriptRule + tone switch
+            var script = isTrad ? "Traditional Chinese (繁體中文)" : "Simplified Chinese (简体中文)";
+            var scriptRule = $"Output ONLY {script} characters. ";
+            return scriptRule + tone switch
             {
-                TranslationTone.Casual => $"Style: natural casual {script} chat.",
-                TranslationTone.Friendly => $"Style: natural, warm {script} that does not sound clinical or robotic.",
-                TranslationTone.Polite => $"Style: polite, natural {script}.",
-                TranslationTone.Raid => $"Style: concise FFXIV raid callout {script}.",
-                TranslationTone.Literal => $"Style: direct, literal {script} translation.",
-                _ => $"Style: natural casual {script} chat.",
+                TranslationTone.Casual => $"Use natural casual {script} gamer chat.",
+                TranslationTone.Friendly => $"Use warm, friendly {script} chat.",
+                TranslationTone.Polite => $"Use polite, natural {script}.",
+                TranslationTone.Raid => $"Use concise FFXIV raid callout {script} phrasing.",
+                TranslationTone.Literal => $"Translate directly into {script}.",
+                _ => $"Use natural casual {script} gamer chat.",
             };
         }
 
-        return fidelity + tone switch
+        return tone switch
         {
-            TranslationTone.Casual => "Style: relaxed everyday chat phrasing (natural contractions, not stiff or textbook).",
-            TranslationTone.Friendly => "Style: natural and warm rather than clinical or robotic, while staying very close to the original wording.",
-            TranslationTone.Polite => "Style: polite and natural phrasing.",
-            TranslationTone.Raid => "Style: concise MMO raid callout shorthand (e.g. tb, mit, kb, spread, stack).",
-            TranslationTone.Literal => "Style: direct, literal translation.",
-            _ => "Style: relaxed everyday chat phrasing.",
+            TranslationTone.Casual => "Use natural casual English MMO chat (contractions, relaxed phrasing, not stiff).",
+            TranslationTone.Friendly => "Use warm, friendly, natural English chat.",
+            TranslationTone.Polite => "Use polite, natural English.",
+            TranslationTone.Raid => "Use concise FFXIV raid callout shorthand (tb, mit, kb, spread, stack).",
+            TranslationTone.Literal => "Translate directly and faithfully.",
+            _ => "Use natural casual English MMO chat.",
         };
+    }
+
+    private static string PostProcess(string source, string translated, string targetCode)
+    {
+        var s = translated.Trim();
+        if (string.Equals(s, "[SAME]", StringComparison.OrdinalIgnoreCase))
+            return s;
+
+        // Strip accidental matching outer quotes when the source text was not quoted
+        if (s.Length >= 2)
+        {
+            ReadOnlySpan<(char Open, char Close)> quotePairs =
+            [
+                ('"', '"'),
+                ('\'', '\''),
+                ('「', '」'),
+                ('『', '』'),
+                ('“', '”'),
+            ];
+            foreach (var (open, close) in quotePairs)
+            {
+                if (s[0] == open && s[^1] == close && !(source.Length >= 2 && source[0] == open && source[^1] == close))
+                {
+                    s = s[1..^1].Trim();
+                    break;
+                }
+            }
+        }
+
+        if (targetCode == "zh-hant")
+            s = ChineseScriptConverter.ToTraditional(s);
+        else if (targetCode == "zh-hans")
+            s = ChineseScriptConverter.ToSimplified(s);
+
+        return s;
+    }
+
+    private static bool HasWrongScript(string output, string targetCode)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return false;
+
+        // Latin-script targets should never contain CJK characters
+        if (targetCode is "en" or "fr" or "de" or "es" or "pt" or "it" or "pl" or "nl" or "vi" or "id" or "tl")
+        {
+            foreach (var ch in output)
+            {
+                if ((ch >= '\u3040' && ch <= '\u30FF')
+                    || (ch >= '\u4E00' && ch <= '\u9FFF')
+                    || (ch >= '\u3400' && ch <= '\u4DBF')
+                    || (ch >= '\uAC00' && ch <= '\uD7AF'))
+                    return true;
+            }
+            return false;
+        }
+
+        // Japanese target should not contain Simplified-only Chinese characters or be pure long Han with zero Kana
+        if (targetCode == "ja")
+        {
+            var han = 0;
+            var kana = 0;
+            foreach (var ch in output)
+            {
+                if (LanguageDetector.SimplifiedOnlyChars.Contains(ch))
+                    return true;
+                if ((ch >= '\u4E00' && ch <= '\u9FFF') || (ch >= '\u3400' && ch <= '\u4DBF'))
+                    han++;
+                else if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\uFF66' && ch <= '\uFF9F'))
+                    kana++;
+            }
+            return han >= 4 && kana == 0;
+        }
+
+        return false;
     }
 
     private static string ExtractContent(string json)

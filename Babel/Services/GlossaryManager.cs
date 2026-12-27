@@ -187,13 +187,16 @@ public sealed partial class GlossaryManager
             revSnap = reverseIndex;
         }
 
-        var matches = new List<(string Source, string Target)>();
+        var rawMatches = new List<(int StartIndex, string Source, string Target)>();
         var seenSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var consumed = new bool[sourceText.Length];
+        var lower = sourceText.ToLowerInvariant();
 
         // Forward mode: source message contains entry.Term -> entry.Meaning
         foreach (var (glossaryId, language, isUser, entry, standalone) in fwdSnap)
         {
-            if (matches.Count >= MaxHintsPerMessage)
+            if (rawMatches.Count >= MaxHintsPerMessage)
                 break;
             if (config.DisabledGlossaryIds.Contains(glossaryId))
                 continue;
@@ -211,22 +214,24 @@ public sealed partial class GlossaryManager
             if (seenSources.Contains(term))
                 continue;
 
-            var matched = IsLatinOnly(term)
-                ? MatchesWordBoundary(sourceText.ToLowerInvariant(), term.ToLowerInvariant())
-                : MatchesTerm(sourceText, term, standalone);
+            var span = IsLatinOnly(term)
+                ? FindUnconsumedWordBoundary(lower, term.ToLowerInvariant(), consumed)
+                : FindUnconsumedTerm(sourceText, term, standalone, consumed);
 
-            if (matched)
+            if (span.HasValue)
             {
+                MarkConsumed(consumed, span.Value.Start, span.Value.Length);
+                var cleanedTarget = CleanGlossaryTarget(entry.Meaning);
                 seenSources.Add(term);
-                matches.Add((term, entry.Meaning.Trim()));
+                if (!string.IsNullOrEmpty(cleanedTarget) && seenTargets.Add(cleanedTarget))
+                    rawMatches.Add((span.Value.Start, term, cleanedTarget));
             }
         }
 
         // Reverse mode: source message contains alias/meaning -> entry.Term
-        var lower = sourceText.ToLowerInvariant();
         foreach (var (glossaryId, language, isUser, alias, term) in revSnap)
         {
-            if (matches.Count >= MaxHintsPerMessage)
+            if (rawMatches.Count >= MaxHintsPerMessage)
                 break;
             if (config.DisabledGlossaryIds.Contains(glossaryId))
                 continue;
@@ -244,27 +249,31 @@ public sealed partial class GlossaryManager
                     continue;
             }
 
-            var matched = IsLatinOnly(alias)
-                ? MatchesWordBoundary(lower, alias.ToLowerInvariant())
-                : MatchesTerm(sourceText, alias, standalone: false);
+            var span = IsLatinOnly(alias)
+                ? FindUnconsumedWordBoundary(lower, alias.ToLowerInvariant(), consumed)
+                : FindUnconsumedTerm(sourceText, alias, standalone: false, consumed);
 
-            if (matched)
+            if (span.HasValue)
             {
-                var mappedTerm = term;
+                MarkConsumed(consumed, span.Value.Start, span.Value.Length);
+                var mappedTerm = CleanGlossaryTarget(term);
                 if (!isCustomLang)
                 {
                     if (targetCode == "zh-hant")
-                        mappedTerm = ChineseScriptConverter.ToTraditional(term);
+                        mappedTerm = ChineseScriptConverter.ToTraditional(mappedTerm);
                     else if (targetCode == "zh-hans")
-                        mappedTerm = ChineseScriptConverter.ToSimplified(term);
+                        mappedTerm = ChineseScriptConverter.ToSimplified(mappedTerm);
                 }
 
                 seenSources.Add(alias);
-                matches.Add((alias, mappedTerm));
+                if (!string.IsNullOrEmpty(mappedTerm) && seenTargets.Add(mappedTerm))
+                    rawMatches.Add((span.Value.Start, alias, mappedTerm));
             }
         }
 
-        return matches;
+        // Order matched hints left-to-right to match source sentence order for small local models
+        rawMatches.Sort((a, b) => a.StartIndex.CompareTo(b.StartIndex));
+        return rawMatches.Select(m => (m.Source, m.Target)).ToList();
     }
 
     public string BuildHint(string sourceText, string targetLanguage)
@@ -692,6 +701,92 @@ public sealed partial class GlossaryManager
         return hasLetter;
     }
 
+    private static string CleanGlossaryTarget(string raw)
+    {
+        var s = raw.Trim();
+        var slashIdx = s.IndexOf(" / ", StringComparison.Ordinal);
+        if (slashIdx > 0)
+            s = s[..slashIdx].Trim();
+        else if (s.Contains('/') && !s.Contains("in/out", StringComparison.OrdinalIgnoreCase))
+            s = s[..s.IndexOf('/')].Trim();
+        return s;
+    }
+
+    private static void MarkConsumed(bool[] consumed, int start, int length)
+    {
+        var end = Math.Min(consumed.Length, start + length);
+        for (var i = start; i < end; i++)
+            consumed[i] = true;
+    }
+
+    private static bool AnyConsumed(bool[] consumed, int start, int length)
+    {
+        var end = Math.Min(consumed.Length, start + length);
+        for (var i = start; i < end; i++)
+        {
+            if (consumed[i])
+                return true;
+        }
+        return false;
+    }
+
+    private static (int Start, int Length)? FindUnconsumedTerm(string text, string term, bool standalone, bool[] consumed)
+    {
+        if (string.IsNullOrEmpty(term))
+            return null;
+
+        var start = 0;
+        while (start <= text.Length - term.Length)
+        {
+            var idx = text.IndexOf(term, start, StringComparison.Ordinal);
+            if (idx < 0)
+                return null;
+
+            if (!AnyConsumed(consumed, idx, term.Length))
+            {
+                if (!standalone)
+                    return (idx, term.Length);
+
+                var leftOk = idx == 0 || IsBoundaryChar(text[idx - 1]);
+                var rightIdx = idx + term.Length;
+                var rightOk = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
+                if (leftOk && rightOk)
+                    return (idx, term.Length);
+            }
+
+            start = idx + 1;
+        }
+
+        return null;
+    }
+
+    private static (int Start, int Length)? FindUnconsumedWordBoundary(string lowerText, string lowerAlias, bool[] consumed)
+    {
+        if (string.IsNullOrEmpty(lowerAlias))
+            return null;
+
+        var start = 0;
+        while (start <= lowerText.Length - lowerAlias.Length)
+        {
+            var idx = lowerText.IndexOf(lowerAlias, start, StringComparison.Ordinal);
+            if (idx < 0)
+                return null;
+
+            if (!AnyConsumed(consumed, idx, lowerAlias.Length))
+            {
+                var leftOk = idx == 0 || !char.IsLetterOrDigit(lowerText[idx - 1]);
+                var rightIdx = idx + lowerAlias.Length;
+                var rightOk = rightIdx >= lowerText.Length || !char.IsLetterOrDigit(lowerText[rightIdx]);
+                if (leftOk && rightOk)
+                    return (idx, lowerAlias.Length);
+            }
+
+            start = idx + 1;
+        }
+
+        return null;
+    }
+
     private static bool MatchesTerm(string text, string term, bool standalone)
     {
         if (string.IsNullOrEmpty(term))
@@ -710,27 +805,6 @@ public sealed partial class GlossaryManager
             var leftOk = idx == 0 || IsBoundaryChar(text[idx - 1]);
             var rightIdx = idx + term.Length;
             var rightOk = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
-            if (leftOk && rightOk)
-                return true;
-
-            start = idx + 1;
-        }
-
-        return false;
-    }
-
-    private static bool MatchesWordBoundary(string lowerText, string lowerAlias)
-    {
-        var start = 0;
-        while (start <= lowerText.Length - lowerAlias.Length)
-        {
-            var idx = lowerText.IndexOf(lowerAlias, start, StringComparison.Ordinal);
-            if (idx < 0)
-                return false;
-
-            var leftOk = idx == 0 || !char.IsLetterOrDigit(lowerText[idx - 1]);
-            var rightIdx = idx + lowerAlias.Length;
-            var rightOk = rightIdx >= lowerText.Length || !char.IsLetterOrDigit(lowerText[rightIdx]);
             if (leftOk && rightOk)
                 return true;
 

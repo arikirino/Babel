@@ -75,12 +75,12 @@ public static class ModelPresets
             "Highest quality HY-MT option if you have over 2 GB VRAM free."),
         new(
             "qwen25-3b-q4",
-            "Qwen 2.5 3B (Natural Chat)",
+            "Qwen 2.5 3B (Tone Control)",
             "~2.5 GB VRAM",
             "~2.1 GB",
             "qwen2.5-3b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            "Follows casual tone and game slang much better than 1.8B models.",
+            "Follows Casual/Polite/Raid style settings closely (best for JP/CN into English; HY-MT is more accurate for replies).",
             IsHyMt: false),
         new(
             "qwen25-1.5b-q4",

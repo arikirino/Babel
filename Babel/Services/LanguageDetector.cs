@@ -10,17 +10,15 @@ public sealed class LanguageDetector
     private readonly Configuration config;
     private readonly GlossaryManager glossary;
 
-    // Distinct Simplified-only vs Traditional-only common chat characters
-    private static readonly HashSet<char> SimplifiedOnlyChars =
+    // Distinct Simplified-only Chinese characters (never standard Japanese Joyo Kanji or Traditional)
+    public static readonly HashSet<char> SimplifiedOnlyChars =
     [
-        '们', '这', '那', '为', '说', '时', '动', '产', '发', '经', '电', '实', '长', '问', '对', '过',
-        '开', '么', '个', '请', '谢', '没', '吗', '吧', '呢', '卧', '槽', '还', '进', '点', '头', '给',
-        '让', '看', '现', '应', '该', '会', '能', '就', '都', '也', '着', '把', '被', '从', '关', '击',
-        '伤', '灭', '团', '队', '稳', '离', '紧', '难', '换', '转', '线', '塔', '药', '觉', '简', '单',
-        '认', '识', '练', '习', '错', '试', '欢', '迎', '刚', '别', '样', '找', '帮', '记', '得', '听',
-        '废', '话', '网', '级', '优', '顺', '逆', '钢', '铁', '环', '脑', '死', '散', '摊', '减', '导',
-        '机', '制', '绝', '极', '见', '画', '重', '确', '倒', '计', '爆', '牵', '乱', '复',
-        '骑', '战', '枪', '学', '贤', '龙', '镰', '诗', '唤', '术', '师',
+        '们', '这', '为', '说', '时', '动', '产', '发', '经', '电', '实', '长', '问', '对', '过',
+        '开', '么', '个', '请', '谢', '没', '吗', '还', '进', '给', '让', '现', '应', '该',
+        '从', '关', '击', '伤', '灭', '团', '队', '离', '紧', '难', '换', '转', '线', '药', '觉',
+        '简', '单', '认', '识', '练', '习', '错', '试', '欢', '迎', '刚', '样', '听', '废', '话',
+        '网', '级', '优', '顺', '钢', '铁', '环', '脑', '摊', '减', '导', '机', '绝', '极', '见',
+        '确', '计', '牵', '复', '骑', '战', '枪', '贤', '龙', '镰', '诗', '唤', '术', '师',
     ];
 
     private static readonly HashSet<char> TraditionalOnlyChars =

@@ -19,6 +19,7 @@ public sealed class Configuration : IPluginConfiguration
 
     // Master switch
     public bool Enabled { get; set; } = true;
+    public bool HasCompletedOnboarding { get; set; } = false;
 
     // Backend selection
     public BackendMode BackendMode { get; set; } = BackendMode.ManagedLocal;

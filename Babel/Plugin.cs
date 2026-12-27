@@ -25,6 +25,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LogWindow logWindow;
     private readonly LiveChatWindow liveChatWindow;
     private readonly ConfigWindow configWindow;
+    private readonly OnboardingWindow onboardingWindow;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -60,18 +61,35 @@ public sealed class Plugin : IDalamudPlugin
             detector,
             entry => logWindow.AddEntry(entry),
             feed => liveChatWindow.AddEntry(feed));
-        configWindow = new ConfigWindow(config, localServer, glossary, translator, chatMonitor, chatSender, logWindow, liveChatWindow);
+        configWindow = new ConfigWindow(config, localServer, glossary, translator, chatMonitor, chatSender, logWindow, liveChatWindow, () => onboardingWindow!.OpenFromStart());
+        onboardingWindow = new OnboardingWindow(config, localServer, translator, chatMonitor, () => configWindow.IsOpen = true, () => liveChatWindow.IsOpen = true);
 
         windowSystem.AddWindow(configWindow);
         windowSystem.AddWindow(logWindow);
         windowSystem.AddWindow(liveChatWindow);
+        windowSystem.AddWindow(onboardingWindow);
 
         if (config.OutputToWindow)
             logWindow.IsOpen = true;
 
+        // Auto-open the first-time setup guide for brand-new users; existing configured users can replay it anytime
+        if (!config.HasCompletedOnboarding)
+        {
+            var alreadyConfigured = localServer.HasRuntime || !string.IsNullOrWhiteSpace(config.ApiKey);
+            if (alreadyConfigured)
+            {
+                config.HasCompletedOnboarding = true;
+                config.Save();
+            }
+            else
+            {
+                onboardingWindow.OpenFromStart();
+            }
+        }
+
         commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel on, /babel off",
+            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel guide, /babel on, /babel off",
         });
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -95,6 +113,11 @@ public sealed class Plugin : IDalamudPlugin
             case "send":
             case "compose":
                 configWindow.OpenCompose();
+                break;
+            case "guide":
+            case "setup":
+            case "onboarding":
+                onboardingWindow.OpenFromStart();
                 break;
             case "on":
                 config.Enabled = true;

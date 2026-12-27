@@ -26,6 +26,7 @@ I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messa
 | `/babel send` | Open the reply translator |
 | `/babel chat` | Toggle the Live Chat window |
 | `/babel log` | Toggle the Log window |
+| `/babel guide` | Replay the first-time setup guide |
 | `/babel on` / `/babel off` | Turn auto-translate on or off |
 
 ## Custom glossaries
