@@ -25,8 +25,8 @@ public sealed partial class GlossaryManager
 
     private List<LoadedGlossary> glossaries = [];
     private Dictionary<string, string> builtInFilesById = new(StringComparer.OrdinalIgnoreCase);
-    private List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> forwardIndex = [];
-    private List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term)> reverseIndex = [];
+    private List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, string MatchMode, bool RaidOnly)> forwardIndex = [];
+    private List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term, bool RaidOnly)> reverseIndex = [];
 
     public int Revision { get; private set; } = 1;
     public string UserGlossariesDirectory => userDir;
@@ -94,8 +94,8 @@ public sealed partial class GlossaryManager
             return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
 
-        var fwd = new List<(string, string, bool, GlossaryEntry, bool)>();
-        var rev = new List<(string, string, bool, string, string)>();
+        var fwd = new List<(string, string, bool, GlossaryEntry, string, bool)>();
+        var rev = new List<(string, string, bool, string, string, bool)>();
 
         foreach (var g in loaded)
         {
@@ -107,10 +107,10 @@ public sealed partial class GlossaryManager
 
                 var term = entry.Term.Trim();
                 var meaning = entry.Meaning.Trim();
-                var standalone = entry.Match?.Equals("standalone", StringComparison.OrdinalIgnoreCase) == true
-                    || (string.IsNullOrEmpty(entry.Match) && term.Length <= 1);
+                var matchMode = ResolveMatchMode(entry.Match, term);
+                var raidOnly = !isUser && string.Equals(entry.Context, "raid", StringComparison.OrdinalIgnoreCase);
 
-                fwd.Add((g.Id, g.Language, isUser, entry, standalone));
+                fwd.Add((g.Id, g.Language, isUser, entry, matchMode, raidOnly));
 
                 var addedAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (entry.EnAliases is { Length: > 0 })
@@ -119,7 +119,7 @@ public sealed partial class GlossaryManager
                     {
                         var alias = rawAlias.Trim();
                         if (!string.IsNullOrEmpty(alias) && addedAliases.Add(alias))
-                            rev.Add((g.Id, g.Language, isUser, alias, term));
+                            rev.Add((g.Id, g.Language, isUser, alias, term, raidOnly));
                     }
                 }
 
@@ -129,7 +129,7 @@ public sealed partial class GlossaryManager
                     foreach (var part in meaning.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     {
                         if (part.Length >= 2 && addedAliases.Add(part))
-                            rev.Add((g.Id, g.Language, isUser, part, term));
+                            rev.Add((g.Id, g.Language, isUser, part, term, false));
                     }
                 }
             }
@@ -179,8 +179,8 @@ public sealed partial class GlossaryManager
 
         var targetCode = TranslationOptions.NormalizeTargetCode(targetLanguage);
 
-        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> fwdSnap;
-        List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term)> revSnap;
+        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, string MatchMode, bool RaidOnly)> fwdSnap;
+        List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term, bool RaidOnly)> revSnap;
         lock (syncLock)
         {
             fwdSnap = forwardIndex;
@@ -192,69 +192,93 @@ public sealed partial class GlossaryManager
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var consumed = new bool[sourceText.Length];
         var lower = sourceText.ToLowerInvariant();
+        var hasRaidContext = HasRaidContextSignal(sourceText);
 
-        // Forward mode: source message contains entry.Term -> entry.Meaning
-        foreach (var (glossaryId, language, isUser, entry, standalone) in fwdSnap)
+        // Two-pass forward matching: pass 0 matches always-on terms (and unlocks raid context if an FFXIV term hits);
+        // pass 1 matches raid-context-gated terms only when raid context is present or the message is standalone.
+        for (var pass = 0; pass < 2; pass++)
         {
-            if (rawMatches.Count >= MaxHintsPerMessage)
-                break;
-            if (config.DisabledGlossaryIds.Contains(glossaryId))
-                continue;
-
-            var isCustomLang = language is "custom" or "any";
-            if (!isCustomLang)
+            var matchRaidOnly = pass == 1;
+            foreach (var (glossaryId, language, isUser, entry, matchMode, raidOnly) in fwdSnap)
             {
-                if (targetCode == "ja" && language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                if (raidOnly != matchRaidOnly)
                     continue;
-                if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                if (rawMatches.Count >= MaxHintsPerMessage)
+                    break;
+                if (config.DisabledGlossaryIds.Contains(glossaryId))
                     continue;
-            }
 
-            var term = entry.Term.Trim();
-            if (seenSources.Contains(term))
-                continue;
+                var isCustomLang = language is "custom" or "any";
+                if (!isCustomLang)
+                {
+                    if (targetCode == "ja" && language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                }
 
-            var span = IsLatinOnly(term)
-                ? FindUnconsumedWordBoundary(lower, term.ToLowerInvariant(), consumed)
-                : FindUnconsumedTerm(sourceText, term, standalone, consumed);
+                var term = entry.Term.Trim();
+                if (seenSources.Contains(term))
+                    continue;
 
-            if (span.HasValue)
-            {
+                var span = IsLatinOnly(term)
+                    ? FindUnconsumedWordBoundary(lower, term.ToLowerInvariant(), consumed)
+                    : FindUnconsumedTerm(sourceText, term, matchMode, consumed);
+
+                if (!span.HasValue)
+                    continue;
+
+                if (raidOnly && !hasRaidContext && !IsStandaloneCallout(sourceText, span.Value.Start, span.Value.Length))
+                    continue;
+
                 MarkConsumed(consumed, span.Value.Start, span.Value.Length);
                 var cleanedTarget = CleanGlossaryTarget(entry.Meaning);
                 seenSources.Add(term);
                 if (!string.IsNullOrEmpty(cleanedTarget) && seenTargets.Add(cleanedTarget))
+                {
                     rawMatches.Add((span.Value.Start, term, cleanedTarget));
+                    if (!raidOnly && entry.Category is "mechanic" or "pf" or "strat" or "role" or "job")
+                        hasRaidContext = true;
+                }
             }
         }
 
-        // Reverse mode: source message contains alias/meaning -> entry.Term
-        foreach (var (glossaryId, language, isUser, alias, term) in revSnap)
+        // Two-pass reverse matching: always-on aliases first, then raid-gated aliases when raid context applies
+        for (var pass = 0; pass < 2; pass++)
         {
-            if (rawMatches.Count >= MaxHintsPerMessage)
-                break;
-            if (config.DisabledGlossaryIds.Contains(glossaryId))
-                continue;
-            if (seenSources.Contains(alias))
-                continue;
-
-            var isCustomLang = language is "custom" or "any";
-            if (!isCustomLang)
+            var matchRaidOnly = pass == 1;
+            foreach (var (glossaryId, language, isUser, alias, term, raidOnly) in revSnap)
             {
-                if (targetCode == "ja" && !language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                if (raidOnly != matchRaidOnly)
                     continue;
-                if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && !language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                if (rawMatches.Count >= MaxHintsPerMessage)
+                    break;
+                if (config.DisabledGlossaryIds.Contains(glossaryId))
                     continue;
-                if (targetCode is not ("ja" or "zh-hans" or "zh-hant"))
+                if (seenSources.Contains(alias))
                     continue;
-            }
 
-            var span = IsLatinOnly(alias)
-                ? FindUnconsumedWordBoundary(lower, alias.ToLowerInvariant(), consumed)
-                : FindUnconsumedTerm(sourceText, alias, standalone: false, consumed);
+                var isCustomLang = language is "custom" or "any";
+                if (!isCustomLang)
+                {
+                    if (targetCode == "ja" && !language.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) && !language.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (targetCode is not ("ja" or "zh-hans" or "zh-hant"))
+                        continue;
+                }
 
-            if (span.HasValue)
-            {
+                var span = IsLatinOnly(alias)
+                    ? FindUnconsumedWordBoundary(lower, alias.ToLowerInvariant(), consumed)
+                    : FindUnconsumedTerm(sourceText, alias, "substring", consumed);
+
+                if (!span.HasValue)
+                    continue;
+
+                if (raidOnly && !hasRaidContext && !IsStandaloneCallout(sourceText, span.Value.Start, span.Value.Length))
+                    continue;
+
                 MarkConsumed(consumed, span.Value.Start, span.Value.Length);
                 var mappedTerm = CleanGlossaryTarget(term);
                 if (!isCustomLang)
@@ -267,7 +291,11 @@ public sealed partial class GlossaryManager
 
                 seenSources.Add(alias);
                 if (!string.IsNullOrEmpty(mappedTerm) && seenTargets.Add(mappedTerm))
+                {
                     rawMatches.Add((span.Value.Start, alias, mappedTerm));
+                    if (!raidOnly)
+                        hasRaidContext = true;
+                }
             }
         }
 
@@ -286,17 +314,17 @@ public sealed partial class GlossaryManager
 
     public bool ContainsKnownTermForLanguage(string text, string langPrefix)
     {
-        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, bool Standalone)> snap;
+        List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, string MatchMode, bool RaidOnly)> snap;
         lock (syncLock)
             snap = forwardIndex;
 
-        foreach (var (glossaryId, language, _, entry, standalone) in snap)
+        foreach (var (glossaryId, language, _, entry, matchMode, _) in snap)
         {
             if (!language.StartsWith(langPrefix, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (config.DisabledGlossaryIds.Contains(glossaryId))
                 continue;
-            if (MatchesTerm(text, entry.Term.Trim(), standalone))
+            if (MatchesTerm(text, entry.Term.Trim(), matchMode))
                 return true;
         }
 
@@ -408,7 +436,8 @@ public sealed partial class GlossaryManager
                 Term = term,
                 Meaning = meaning,
                 Category = string.IsNullOrWhiteSpace(entry.Category) ? null : entry.Category.Trim(),
-                Match = string.Equals(entry.Match, "standalone", StringComparison.OrdinalIgnoreCase) ? "standalone" : null,
+                Match = string.IsNullOrWhiteSpace(entry.Match) ? null : entry.Match.Trim().ToLowerInvariant(),
+                Context = string.IsNullOrWhiteSpace(entry.Context) ? null : entry.Context.Trim().ToLowerInvariant(),
                 EnAliases = entry.EnAliases is { Length: > 0 }
                     ? entry.EnAliases.Select(a => a.Trim()).Where(a => !string.IsNullOrEmpty(a)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
                     : null,
@@ -730,7 +759,75 @@ public sealed partial class GlossaryManager
         return false;
     }
 
-    private static (int Start, int Length)? FindUnconsumedTerm(string text, string term, bool standalone, bool[] consumed)
+    private static string ResolveMatchMode(string? explicitMatch, string term)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitMatch))
+            return explicitMatch.Trim().ToLowerInvariant();
+        if (term.Length <= 1)
+            return "standalone";
+        if (term.Length <= 2 && IsPureKatakana(term))
+            return "katakana";
+        return "substring";
+    }
+
+    private static bool IsPureKatakana(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return false;
+        foreach (var ch in text)
+        {
+            if (!IsKatakanaLetter(ch))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsKatakanaLetter(char ch)
+        => (ch >= '\u30A1' && ch <= '\u30FA') || ch == '\u30FC';
+
+    private static bool HasRaidContextSignal(string text)
+    {
+        if (RaidSignalRegex().IsMatch(text))
+            return true;
+
+        return text.Contains("ボス", StringComparison.Ordinal)
+            || text.Contains("フェーズ", StringComparison.Ordinal)
+            || text.Contains("クリア", StringComparison.Ordinal)
+            || text.Contains("パーティ", StringComparison.Ordinal)
+            || text.Contains("零式", StringComparison.Ordinal)
+            || text.Contains("副本", StringComparison.Ordinal)
+            || text.Contains("团本", StringComparison.Ordinal)
+            || text.Contains("團本", StringComparison.Ordinal)
+            || text.Contains("开荒", StringComparison.Ordinal)
+            || text.Contains("開荒", StringComparison.Ordinal)
+            || text.Contains("灭团", StringComparison.Ordinal)
+            || text.Contains("滅團", StringComparison.Ordinal)
+            || text.Contains("分摊", StringComparison.Ordinal)
+            || text.Contains("分攤", StringComparison.Ordinal)
+            || text.Contains("防击退", StringComparison.Ordinal)
+            || text.Contains("防擊退", StringComparison.Ordinal)
+            || text.Contains("减伤", StringComparison.Ordinal)
+            || text.Contains("減傷", StringComparison.Ordinal);
+    }
+
+    private static bool IsStandaloneCallout(string text, int start, int length)
+    {
+        var extraChars = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (i >= start && i < start + length)
+                continue;
+            var ch = text[i];
+            if (IsBoundaryChar(ch))
+                continue;
+            extraChars++;
+            if (extraChars > 2)
+                return false;
+        }
+        return true;
+    }
+
+    private static (int Start, int Length)? FindUnconsumedTerm(string text, string term, string matchMode, bool[] consumed)
     {
         if (string.IsNullOrEmpty(term))
             return null;
@@ -742,17 +839,8 @@ public sealed partial class GlossaryManager
             if (idx < 0)
                 return null;
 
-            if (!AnyConsumed(consumed, idx, term.Length))
-            {
-                if (!standalone)
-                    return (idx, term.Length);
-
-                var leftOk = idx == 0 || IsBoundaryChar(text[idx - 1]);
-                var rightIdx = idx + term.Length;
-                var rightOk = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
-                if (leftOk && rightOk)
-                    return (idx, term.Length);
-            }
+            if (!AnyConsumed(consumed, idx, term.Length) && MatchesBoundary(text, idx, term.Length, matchMode))
+                return (idx, term.Length);
 
             start = idx + 1;
         }
@@ -787,7 +875,7 @@ public sealed partial class GlossaryManager
         return null;
     }
 
-    private static bool MatchesTerm(string text, string term, bool standalone)
+    private static bool MatchesTerm(string text, string term, string matchMode)
     {
         if (string.IsNullOrEmpty(term))
             return false;
@@ -799,19 +887,34 @@ public sealed partial class GlossaryManager
             if (idx < 0)
                 return false;
 
-            if (!standalone)
-                return true;
-
-            var leftOk = idx == 0 || IsBoundaryChar(text[idx - 1]);
-            var rightIdx = idx + term.Length;
-            var rightOk = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
-            if (leftOk && rightOk)
+            if (MatchesBoundary(text, idx, term.Length, matchMode))
                 return true;
 
             start = idx + 1;
         }
 
         return false;
+    }
+
+    private static bool MatchesBoundary(string text, int idx, int length, string matchMode)
+    {
+        if (matchMode == "standalone")
+        {
+            var leftOk = idx == 0 || IsBoundaryChar(text[idx - 1]);
+            var rightIdx = idx + length;
+            var rightOk = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
+            return leftOk && rightOk;
+        }
+
+        if (matchMode == "katakana")
+        {
+            var leftOk = idx == 0 || !IsKatakanaLetter(text[idx - 1]);
+            var rightIdx = idx + length;
+            var rightOk = rightIdx >= text.Length || !IsKatakanaLetter(text[rightIdx]);
+            return leftOk && rightOk;
+        }
+
+        return true;
     }
 
     private static bool IsBoundaryChar(char ch)
@@ -825,4 +928,7 @@ public sealed partial class GlossaryManager
 
     [GeneratedRegex(@"[^a-z0-9]+")]
     private static partial Regex SlugRegex();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(MT|ST|H[12]|D[1-4]|T[12]|PT|PF|DPS|AOE|AoE|aoe|LB[123]?|CD|IL|ilvl|P[1-6]|M\d{1,2}S|P\d{1,2}S|E\d{1,2}S|EX|TB|KB|W2W|w2w|FF14|FFXIV|ff14|ffxiv|[1-8]=[1-7])(?![A-Za-z0-9])|[1-4][層层]")]
+    private static partial Regex RaidSignalRegex();
 }

@@ -27,7 +27,8 @@ I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messa
 | `/babel chat` | Toggle the Live Chat window |
 | `/babel log` | Toggle the Log window |
 | `/babel guide` | Replay the first-time setup guide |
-| `/babel on` / `/babel off` | Turn auto-translate on or off |
+| `/babel on` / `/babel off` / `/babel toggle` | Turn auto-translate on, off, or toggle it |
+| `/babel help` | Print available commands in chat |
 
 ## Custom glossaries
 Add, edit, search, or override words directly in-game from the **Glossaries** tab, no JSON editing required. You can also import or drop `.json` files into `%APPDATA%\XIVLauncher\pluginConfigs\Babel\glossaries\` (via **Open folder**):

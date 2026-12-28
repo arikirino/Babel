@@ -34,6 +34,9 @@ public sealed class GlossaryEntry
     [JsonPropertyName("match")]
     public string? Match { get; set; }
 
+    [JsonPropertyName("context")]
+    public string? Context { get; set; }
+
     [JsonPropertyName("enAliases")]
     public string[]? EnAliases { get; set; }
 }

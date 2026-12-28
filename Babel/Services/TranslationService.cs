@@ -92,6 +92,20 @@ public sealed partial class TranslationService : IDisposable
             outgoingHistory.Clear();
     }
 
+    public bool IsActiveModelHyMt()
+    {
+        var (_, _, _, isHyMt) = ResolveEndpoint();
+        return isHyMt;
+    }
+
+    public async Task<(bool Ok, string Message)> TestConnectionAsync(CancellationToken ct = default)
+    {
+        var res = await TranslateAsync("こんにちは！", "Connection test", overrideTargetLanguage: "English", allowSameToken: false, ct: ct);
+        if (!string.IsNullOrEmpty(res.Error))
+            return (false, res.Error);
+        return (true, $"Connected! ({res.LatencyMs} ms)  \"こんにちは！\" → \"{res.Text}\"");
+    }
+
     public async Task<TranslationResult> TranslateAsync(
         string sourceText,
         string? jobLabel = null,
@@ -204,7 +218,17 @@ public sealed partial class TranslationService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Cancelled");
+            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Translation timed out. The model may still be loading — try again.");
+        }
+        catch (HttpRequestException ex)
+        {
+            log.Warning(ex, "Translation HTTP connection failed.");
+            var friendly = config.BackendMode == BackendMode.ExternalLocal
+                ? "Could not connect to Ollama / LM Studio. Make sure it's running and check the address in Settings > Model."
+                : config.BackendMode == BackendMode.ApiKey
+                    ? "Could not reach the API server. Check your internet connection and Base URL in Settings > Model."
+                    : "Could not reach the local AI. Try clicking Start in Settings > Model.";
+            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, friendly);
         }
         catch (Exception ex)
         {
@@ -289,9 +313,20 @@ public sealed partial class TranslationService : IDisposable
 
         if (!resp.IsSuccessStatusCode)
         {
-            var err = $"HTTP {(int)resp.StatusCode}: {Truncate(body, 140)}";
-            log.Warning($"Translation request failed: {err}");
-            return (string.Empty, err);
+            var statusCode = (int)resp.StatusCode;
+            var rawErr = $"HTTP {statusCode}: {Truncate(body, 140)}";
+            log.Warning($"Translation request failed: {rawErr}");
+            var friendly = statusCode switch
+            {
+                401 or 403 => "API key was rejected. Double-check your key in Settings > Model.",
+                404 => config.BackendMode == BackendMode.ExternalLocal
+                    ? $"Model '{model}' or endpoint was not found. Make sure that model is installed in Ollama / LM Studio."
+                    : $"Model '{model}' or endpoint URL was not found. Check Settings > Model.",
+                429 => "Rate limit reached by the API provider. Wait a moment and try again.",
+                >= 500 and < 600 => "The translation server had a temporary error. Try again in a moment.",
+                _ => rawErr,
+            };
+            return (string.Empty, friendly);
         }
 
         return (ExtractContent(body), null);
@@ -329,8 +364,8 @@ public sealed partial class TranslationService : IDisposable
             : $"Translate the entire message into {target}";
 
         var sb = new StringBuilder();
-        sb.Append($"You are an expert Final Fantasy XIV chat translator. {sameRule}.\n");
-        sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Every non-jargon word must be in {target} (never leave source-language words mixed in; keep only standard FFXIV tags like MT/ST/H1/H2/D1-D4/AOE/BOSS/CD). Stay faithful to the original meaning without adding extra details.\n");
+        sb.Append($"You are an expert chat translator for Final Fantasy XIV players. {sameRule}.\n");
+        sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Every non-jargon word must be in {target} (never leave source-language words mixed in; keep only standard FFXIV tags like MT/ST/H1/H2/D1-D4/AOE/BOSS/CD). Translate everyday conversation naturally and only use FFXIV terms when the message is actually about the game. Stay faithful to the original meaning without adding extra details.\n");
         sb.Append(styleHint);
 
         if (glossaryPairs.Count > 0)
@@ -511,7 +546,12 @@ public sealed partial class TranslationService : IDisposable
             }
         }
 
-        if (targetCode == "zh-hant")
+        if (targetCode == "en")
+        {
+            // Normalize stray Japanese fullwidth laugh 'ｗ' / 'ｗｗ' left at the end of English output
+            s = TrailingJpLaughRegex().Replace(s, " lol").Trim();
+        }
+        else if (targetCode == "zh-hant")
             s = ChineseScriptConverter.ToTraditional(s);
         else if (targetCode == "zh-hans")
             s = ChineseScriptConverter.ToSimplified(s);
@@ -555,6 +595,36 @@ public sealed partial class TranslationService : IDisposable
             return han >= 4 && kana == 0;
         }
 
+        // Chinese targets should never contain Japanese Kana or Korean Hangul
+        if (targetCode is "zh-hans" or "zh-hant")
+        {
+            foreach (var ch in output)
+            {
+                if ((ch >= '\u3040' && ch <= '\u30FF')
+                    || (ch >= '\uFF66' && ch <= '\uFF9F')
+                    || (ch >= '\uAC00' && ch <= '\uD7AF'))
+                    return true;
+            }
+            return false;
+        }
+
+        // Korean target should not contain Japanese Kana or be pure long Han with zero Hangul
+        if (targetCode == "ko")
+        {
+            var han = 0;
+            var hangul = 0;
+            foreach (var ch in output)
+            {
+                if ((ch >= '\u3040' && ch <= '\u30FF') || (ch >= '\uFF66' && ch <= '\uFF9F'))
+                    return true;
+                if ((ch >= '\u4E00' && ch <= '\u9FFF') || (ch >= '\u3400' && ch <= '\u4DBF'))
+                    han++;
+                else if (ch >= '\uAC00' && ch <= '\uD7AF')
+                    hangul++;
+            }
+            return han >= 4 && hangul == 0;
+        }
+
         return false;
     }
 
@@ -577,6 +647,9 @@ public sealed partial class TranslationService : IDisposable
 
     [GeneratedRegex(@"<think>[\s\S]*?</think>", RegexOptions.IgnoreCase)]
     private static partial Regex ThinkTagRegex();
+
+    [GeneratedRegex(@"(?:(?:\s*,\s*|\s+)[ｗＷ]+|[ｗＷ]{1,5}|(?:\s*,\s*|\s+)w{2,5})\s*$")]
+    private static partial Regex TrailingJpLaughRegex();
 
     public void Dispose()
     {

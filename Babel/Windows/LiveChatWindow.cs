@@ -82,6 +82,7 @@ public sealed class LiveChatWindow : Window
     public override void Draw()
     {
         DrawToolbar();
+        DrawLocalAiNoticeIfNeeded();
         LogWindow.DrawProgressBarIfBusy(translator);
         ImGui.Separator();
 
@@ -90,11 +91,22 @@ public sealed class LiveChatWindow : Window
             snapshot = [.. entries];
 
         var hasFilter = !string.IsNullOrWhiteSpace(filterText);
-        var composeHeight = !config.LiveChatShowComposeBar
-            ? 0f
-            : !string.IsNullOrEmpty(composeOutput)
-                ? 88f
-                : (!string.IsNullOrEmpty(composeStatus) ? 56f : 34f);
+        var lineH = ImGui.GetTextLineHeightWithSpacing();
+        var frameH = ImGui.GetFrameHeightWithSpacing();
+        var composeHeight = 0f;
+        if (config.LiveChatShowComposeBar)
+        {
+            composeHeight = frameH + 8f;
+            if (!string.IsNullOrEmpty(composeOutput))
+            {
+                var approxLines = Math.Clamp((int)MathF.Ceiling(composeOutput.Length / 48f), 1, 4);
+                composeHeight += lineH * approxLines + frameH + 10f;
+            }
+            else if (!string.IsNullOrEmpty(composeStatus))
+            {
+                composeHeight += lineH + 6f;
+            }
+        }
 
         using (var child = ImRaii.Child("##BabelLiveChatScroll", new Vector2(0, -composeHeight), false))
         {
@@ -202,6 +214,38 @@ public sealed class LiveChatWindow : Window
         }
     }
 
+    private void DrawLocalAiNoticeIfNeeded()
+    {
+        if (config.BackendMode != BackendMode.ManagedLocal)
+            return;
+
+        if (localServer.IsDownloading)
+        {
+            ImGui.ProgressBar(localServer.DownloadProgress, new Vector2(-1, 0), localServer.DownloadLabel);
+            return;
+        }
+
+        if (!localServer.HasRuntime || !localServer.HasActiveModel())
+        {
+            ImGui.TextColored(new Vector4(0.95f, 0.78f, 0.40f, 1f), "Local AI isn't downloaded yet.");
+            ImGui.SameLine(0, 8);
+            if (ImGui.SmallButton("Set up now"))
+                _ = localServer.SetupAndStartAsync(ModelPresets.GetLocalPreset(config.SelectedLocalPresetId));
+            ImGui.SameLine(0, 6);
+            if (ImGui.SmallButton("Model settings"))
+                openConfig();
+            return;
+        }
+
+        if (localServer.State == LocalServerState.Stopped && !config.AutoStartLocalServer)
+        {
+            ImGui.TextDisabled("Local AI is stopped.");
+            ImGui.SameLine(0, 8);
+            if (ImGui.SmallButton("Start AI"))
+                _ = localServer.StartAsync();
+        }
+    }
+
     private void DrawComposeBar()
     {
         var target = config.ComposeTargetLanguage;
@@ -286,6 +330,14 @@ public sealed class LiveChatWindow : Window
                     composeStatus = msg;
                     composeStatusIsError = !ok;
                 });
+            }
+
+            ImGui.SameLine(0, 6);
+            if (ImGui.SmallButton("Clear##lc"))
+            {
+                composeInput = string.Empty;
+                composeOutput = string.Empty;
+                composeStatus = string.Empty;
             }
 
             if (!string.IsNullOrEmpty(composeStatus))

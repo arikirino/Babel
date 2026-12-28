@@ -13,6 +13,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commandManager;
+    private readonly IChatGui chatGui;
     private readonly WindowSystem windowSystem = new("Babel");
 
     private readonly Configuration config;
@@ -37,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         this.pluginInterface = pluginInterface;
         this.commandManager = commandManager;
+        this.chatGui = chatGui;
 
         var configDir = pluginInterface.GetPluginConfigDirectory();
         config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
@@ -89,7 +91,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel guide, /babel on, /babel off",
+            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel guide, /babel on, /babel off, /babel toggle, /babel help",
         });
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -122,10 +124,21 @@ public sealed class Plugin : IDalamudPlugin
             case "on":
                 config.Enabled = true;
                 config.Save();
+                chatGui.Print("[Babel] Auto-translate enabled.");
                 break;
             case "off":
                 config.Enabled = false;
                 config.Save();
+                chatGui.Print("[Babel] Auto-translate paused.");
+                break;
+            case "toggle":
+                config.Enabled = !config.Enabled;
+                config.Save();
+                chatGui.Print(config.Enabled ? "[Babel] Auto-translate enabled." : "[Babel] Auto-translate paused.");
+                break;
+            case "help":
+            case "?":
+                chatGui.Print("[Babel] Commands: /babel (settings), /babel send (reply box), /babel chat (Live Chat), /babel log (Log), /babel guide (setup guide), /babel on|off|toggle.");
                 break;
             default:
                 configWindow.Toggle();

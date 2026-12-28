@@ -43,6 +43,9 @@ public sealed class LanguageDetector
 
     private static readonly HashSet<string> CommonEnglishWords = new(StringComparer.OrdinalIgnoreCase)
     {
+        "cute", "adorable", "awesome", "amazing", "cheers", "chill", "coffee", "congrats", "dinner", "gl", "glhf",
+        "gm", "gn", "grats", "gratz", "gz", "hehe", "hf", "home", "hungry", "irl", "lunch", "mb", "morning",
+        "night", "omw", "oof", "rn", "sleep", "sleepy", "smh", "tea", "tired", "tysm", "welcome", "yw",
         "about", "actually", "afk", "after", "again", "alive", "all", "almost", "already", "also", "always",
         "am", "an", "and", "annoying", "another", "any", "are", "aren't", "arent", "around", "arse", "as", "ask",
         "ass", "at", "away", "back", "bad", "basically", "battle", "be", "because", "been", "before", "being", "best",
@@ -86,54 +89,63 @@ public sealed class LanguageDetector
             "ich", "bist", "nicht", "und", "das", "der", "die", "ein", "eine", "mein", "dein", "mir", "dir",
             "wir", "ihr", "ist", "kann", "tut", "aber", "oder", "auch", "schon", "noch", "sehr", "bitte", "danke",
             "hallo", "dich", "mich", "sich", "bis", "warum", "wann", "weil", "wenn", "habe", "hast", "sind",
+            "guten", "gute", "morgen", "nacht", "abend", "zusammen", "alles", "klar", "gerne", "servus", "moin", "tschuss",
         }),
         ("es", new(StringComparer.OrdinalIgnoreCase)
         {
             "que", "por", "para", "con", "una", "uno", "los", "las", "del", "pero", "como", "esta", "esto",
             "vamos", "tengo", "quiero", "puedo", "hola", "gracias", "bueno", "mucho", "todo", "nada", "algo",
             "siempre", "nunca", "aqui", "donde", "eres", "estoy", "bien",
+            "buenas", "buenos", "noches", "dias", "tardes", "todos", "hasta", "luego", "manana", "encanta", "genial",
         }),
         ("fr", new(StringComparer.OrdinalIgnoreCase)
         {
             "je", "tu", "il", "elle", "nous", "vous", "ils", "les", "des", "est", "sont", "dans", "pour",
             "avec", "mais", "pas", "plus", "tout", "tres", "bonjour", "merci", "salut", "oui", "quoi", "faire",
             "suis", "avoir", "cest", "etre", "chez",
+            "bonne", "bonsoir", "nuit", "demain", "monde", "beaucoup", "bien", "coucou", "allez", "va", "ca",
         }),
         ("pt", new(StringComparer.OrdinalIgnoreCase)
         {
             "voce", "nao", "sim", "muito", "obrigado", "obrigada", "tudo", "bem", "isso", "agora", "fazer",
             "tambem", "entao", "mano", "bora", "valeu", "galera", "aqui", "comigo", "pra",
+            "bom", "boa", "dia", "tarde", "noite", "ola", "oi", "tchau", "flw",
         }),
         ("it", new(StringComparer.OrdinalIgnoreCase)
         {
             "ciao", "grazie", "prego", "sono", "siamo", "cosa", "perche", "tutto", "molto", "bene", "anche",
             "questo", "quello", "voglio", "posso", "raga", "bella",
+            "buongiorno", "buonasera", "buonanotte", "notte", "domani", "tutti", "perfetto",
         }),
         ("nl", new(StringComparer.OrdinalIgnoreCase)
         {
             "ik", "jij", "wij", "jullie", "niet", "het", "een", "van", "voor", "maar", "met", "goed",
             "dank", "hallo", "hoi", "doei", "echt", "nog", "ook", "wel", "waar", "wat",
+            "goedemorgen", "goedenacht", "bedankt", "alsjeblieft", "lekker", "prima",
         }),
         ("pl", new(StringComparer.OrdinalIgnoreCase)
         {
             "nie", "tak", "jest", "jak", "sie", "czy", "ale", "tylko", "bardzo", "dzieki", "czesc", "siema",
             "dobrze", "kurwa", "mozna", "trzeba", "jestem",
+            "dobranoc", "hej", "super", "spoko",
         }),
         ("vi", new(StringComparer.OrdinalIgnoreCase)
         {
             "khong", "duoc", "nhung", "cua", "cho", "minh", "ban", "anh", "em", "cam", "xin", "chao",
-            "roi", "nhe", "nha", "vay", "lam",
+            "roi", "nhe", "nha", "vay", "lam", "ngon", "ngu",
         }),
         ("id", new(StringComparer.OrdinalIgnoreCase)
         {
             "yang", "dan", "ini", "itu", "tidak", "bisa", "saya", "aku", "kamu", "ada", "untuk", "dengan",
             "dari", "tapi", "kalau", "mau", "sudah", "belum", "lagi", "aja", "sih", "banget", "makasih", "terima",
             "kasih", "halo", "apa", "kabar",
+            "selamat", "pagi", "siang", "sore", "malam", "semua", "mantap", "keren", "tidur", "makan",
         }),
         ("tl", new(StringComparer.OrdinalIgnoreCase)
         {
             "ang", "mga", "ito", "yan", "ko", "mo", "siya", "kami", "tayo", "sila", "hindi", "kasi", "naman",
             "lang", "talaga", "sobra", "salamat", "kamusta", "kumusta", "opo",
+            "magandang", "umaga", "gabi", "ingat", "kain", "tulog",
         }),
     ];
 
