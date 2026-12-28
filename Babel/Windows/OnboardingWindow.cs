@@ -11,6 +11,7 @@ namespace Babel.Windows;
 public sealed class OnboardingWindow : Window
 {
     private const int TotalSteps = 5;
+    private const ImGuiWindowFlags CardFlags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
     private static readonly string[] StepLabels =
     [
@@ -35,10 +36,10 @@ public sealed class OnboardingWindow : Window
 
     private static readonly (string Id, string ShortName, string EasySummary)[] EasyLocalChoices =
     [
-        ("hymt-q4", "Balanced (Recommended)", "Fast, accurate for JP & CN chat. Uses ~1.5 GB graphics memory (1.1 GB download)."),
-        ("hymt-q6", "Higher Quality", "A bit smoother if your PC has extra graphics memory. Uses ~2.0 GB (1.5 GB download)."),
-        ("hymt-q3", "Lightest (Older PCs / Laptops)", "Smallest download and memory use. Uses ~1.0 GB (0.9 GB download)."),
-        ("qwen25-3b-q4", "Tone Control (Qwen 3B)", "Follows Casual / Polite style closely. Uses ~2.5 GB (2.1 GB download)."),
+        ("hymt-q4", "Balanced (Recommended)", "Fast and accurate for JP & CN chat. Uses around 1.5 GB of VRAM (1.1 GB download)."),
+        ("hymt-q6", "Higher Quality", "A bit nicer if you have extra VRAM to spare. Uses around 2.0 GB (1.5 GB download)."),
+        ("hymt-q3", "Lightest (Older PCs / Laptops)", "Smallest download and lightest on your PC. Uses around 1.0 GB (0.9 GB download)."),
+        ("qwen25-3b-q4", "Tone Control (Qwen 3B)", "Follows Casual and Polite styles better. Uses around 2.5 GB (2.1 GB download)."),
     ];
 
     private static readonly (XivChatType Type, string Label)[] QuickChannels =
@@ -180,14 +181,14 @@ public sealed class OnboardingWindow : Window
     private void DrawWelcomeStep()
     {
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, AccentBg))
-        using (var hero = ImRaii.Child("##WelcomeHero", new Vector2(-1, 78f), true))
+        using (var hero = ImRaii.Child("##WelcomeHero", new Vector2(-1, 82f), true, CardFlags))
         {
             if (hero.Success)
             {
-                ImGui.TextColored(Blue, "Babel translates FFXIV chat automatically — right inside the game.");
+                ImGui.TextColored(Blue, "Babel translates FFXIV chat for you right in-game.");
                 ImGui.Spacing();
                 ImGui.PushTextWrapPos(0f);
-                ImGui.TextUnformatted("This quick 1-minute guide walks you through picking your languages, setting up the translator, and choosing where translations show up. You can replay this guide anytime.");
+                ImGui.TextUnformatted("This quick guide will help you pick your languages, set up a translator, and choose where translations show up. You can run it again anytime.");
                 ImGui.PopTextWrapPos();
             }
         }
@@ -197,37 +198,37 @@ public sealed class OnboardingWindow : Window
 
         DrawFeatureCard(
             "1. Read foreign party & say chat",
-            "When someone speaks Japanese, Chinese, Korean, or another language, Babel translates it automatically so you can follow along without alt-tabbing.");
+            "When someone types in Japanese, Chinese, Korean, or another language, Babel translates it on the spot so you don't have to alt-tab.");
 
         ImGui.Spacing();
 
         DrawFeatureCard(
             "2. Reply in their language",
-            "Type what you want to say in your own language, translate it to JP or CN, check what it means, and send it straight to party chat.");
+            "Type what you want to say in your own language, translate it to JP or CN, double-check what it means, and send it straight to chat.");
 
         ImGui.Spacing();
 
         DrawFeatureCard(
-            "3. Understands FFXIV raid & PF slang",
-            "Built-in JP and CN glossaries know terms like tankbuster, stack, spread, Arm's Length, glam, reclear, and job abbreviations — and you can add your own words anytime.");
+            "3. Knows FFXIV raid & PF slang",
+            "Comes with built-in JP and CN glossaries for terms like tankbuster, stack, spread, Arm's Length, glam, reclear, and job names. You can add your own words too.");
 
         ImGui.Spacing();
-        ImGui.TextDisabled("Nothing is sent to any server if you pick the free built-in local AI in Step 3.");
+        ImGui.TextDisabled("If you pick Local AI Model in Step 3, everything runs on your own PC and nothing gets sent anywhere.");
     }
 
     private void DrawLanguagesStep()
     {
         ImGui.TextColored(Blue, "Step 2: Pick your languages");
-        ImGui.TextDisabled("Tell Babel what you read, what to translate, and what you usually reply in.");
+        ImGui.TextDisabled("Pick what you want to read, what Babel should translate, and what you usually reply in.");
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangReadCard", new Vector2(-1, 86f), true))
+        using (var card = ImRaii.Child("##LangReadCard", new Vector2(-1, 90f), true, CardFlags))
         {
             if (card.Success)
             {
                 ImGui.TextUnformatted("What language do you read?");
-                ImGui.TextDisabled("Incoming chat will be translated into this language.");
+                ImGui.TextDisabled("Incoming chat gets translated into this.");
                 ImGui.Spacing();
                 var target = config.TargetLanguage;
                 ImGui.SetNextItemWidth(260f);
@@ -243,12 +244,12 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangFromCard", new Vector2(-1, 168f), true))
+        using (var card = ImRaii.Child("##LangFromCard", new Vector2(-1, 172f), true, CardFlags))
         {
             if (card.Success)
             {
-                ImGui.TextUnformatted("Which languages should Babel auto-translate for you?");
-                ImGui.TextDisabled("Pick a quick preset or check individual languages below.");
+                ImGui.TextUnformatted("Which languages should Babel auto-translate?");
+                ImGui.TextDisabled("Grab a quick preset or check the ones you want below.");
                 ImGui.Spacing();
 
                 if (ImGui.Button("JP & CN (Popular)"))
@@ -286,12 +287,12 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangReplyCard", new Vector2(-1, 86f), true))
+        using (var card = ImRaii.Child("##LangReplyCard", new Vector2(-1, 90f), true, CardFlags))
         {
             if (card.Success)
             {
-                ImGui.TextUnformatted("When you type a reply, which language do you usually translate into?");
-                ImGui.TextDisabled("You can switch this anytime right next to the reply box.");
+                ImGui.TextUnformatted("What language do you usually reply in?");
+                ImGui.TextDisabled("You can always change this right next to the reply box.");
                 ImGui.Spacing();
                 var composeTarget = config.ComposeTargetLanguage;
                 ImGui.SetNextItemWidth(260f);
@@ -306,18 +307,18 @@ public sealed class OnboardingWindow : Window
 
     private void DrawTranslatorStep()
     {
-        ImGui.TextColored(Blue, "Step 3: Choose how Babel translates");
-        ImGui.TextDisabled("Most people just use Option 1 — it is free, private, and takes one click.");
+        ImGui.TextColored(Blue, "Step 3: Pick your translator");
+        ImGui.TextDisabled("Most people go with Local AI Model. It's free, stays on your PC, and sets up in one click.");
         ImGui.Spacing();
 
-        // Option 1: Built-in local AI
+        // Option 1: Local AI Model
         var isLocal = config.BackendMode == BackendMode.ManagedLocal;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isLocal ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeLocal", new Vector2(-1, isLocal ? 316f : 56f), true))
+        using (var card = ImRaii.Child("##ModeLocal", new Vector2(-1, isLocal ? 324f : 66f), true, CardFlags))
         {
             if (card.Success)
             {
-                if (ImGui.RadioButton("Free Built-in AI on your PC (Recommended)", isLocal))
+                if (ImGui.RadioButton("Local AI Model", isLocal))
                 {
                     config.BackendMode = BackendMode.ManagedLocal;
                     config.Save();
@@ -328,12 +329,12 @@ public sealed class OnboardingWindow : Window
 
                 if (!isLocal)
                 {
-                    ImGui.TextDisabled("Runs on your PC with no account or fees. Downloads once (~1.1 GB).");
+                    ImGui.TextDisabled("Runs right on your PC with no account or fees. One-time download (~1.1 GB).");
                 }
                 else
                 {
                     ImGui.PushTextWrapPos(0f);
-                    ImGui.TextDisabled("Downloads a small translator once and runs on your graphics card. No account, no fees, and you can delete all files in one click from Settings > Model.");
+                    ImGui.TextDisabled("Downloads a small translation model once and runs on your graphics card. No account or fees, and you can delete everything in one click from Settings > Model.");
                     ImGui.PopTextWrapPos();
                     ImGui.Spacing();
 
@@ -383,7 +384,7 @@ public sealed class OnboardingWindow : Window
                                 _ = localServer.StartAsync();
                         }
                         ImGui.SameLine(0, 10);
-                        ImGui.TextDisabled("Already downloaded — just needs to start.");
+                        ImGui.TextDisabled("Already downloaded, just hit Start.");
                     }
                     else
                     {
@@ -405,7 +406,7 @@ public sealed class OnboardingWindow : Window
         // Option 2: Cloud API Key
         var isApi = config.BackendMode == BackendMode.ApiKey;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isApi ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeApi", new Vector2(-1, isApi ? 132f : 52f), true))
+        using (var card = ImRaii.Child("##ModeApi", new Vector2(-1, isApi ? 140f : 66f), true, CardFlags))
         {
             if (card.Success)
             {
@@ -418,11 +419,11 @@ public sealed class OnboardingWindow : Window
 
                 if (!isApi)
                 {
-                    ImGui.TextDisabled("Use your own OpenAI, Google Gemini, DeepSeek, or OpenRouter key.");
+                    ImGui.TextDisabled("Bring your own OpenAI, Google Gemini, DeepSeek, or OpenRouter key.");
                 }
                 else
                 {
-                    ImGui.TextDisabled("Great if you have an API key and don't want to download anything.");
+                    ImGui.TextDisabled("Handy if you already have an API key and don't want to download anything.");
                     ImGui.Spacing();
 
                     var current = ModelPresets.ApiProviders.FirstOrDefault(p => p.Id == config.ApiProviderId) ?? ModelPresets.ApiProviders[0];
@@ -463,7 +464,7 @@ public sealed class OnboardingWindow : Window
         // Option 3: Ollama / LM Studio
         var isExt = config.BackendMode == BackendMode.ExternalLocal;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isExt ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeExt", new Vector2(-1, isExt ? 114f : 52f), true))
+        using (var card = ImRaii.Child("##ModeExt", new Vector2(-1, isExt ? 122f : 66f), true, CardFlags))
         {
             if (card.Success)
             {
@@ -476,7 +477,7 @@ public sealed class OnboardingWindow : Window
 
                 if (!isExt)
                 {
-                    ImGui.TextDisabled("For power users already running a local AI app.");
+                    ImGui.TextDisabled("Hook into a local AI app you're already running.");
                 }
                 else
                 {
@@ -508,12 +509,12 @@ public sealed class OnboardingWindow : Window
 
     private void DrawOutputStep()
     {
-        ImGui.TextColored(Blue, "Step 4: Choose where translations appear");
-        ImGui.TextDisabled("Pick whether you want translations in your normal chat box, a separate window, or both.");
+        ImGui.TextColored(Blue, "Step 4: Where should translations show up?");
+        ImGui.TextDisabled("Put them right in your normal chat box, in a popout window, or both.");
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutEchoCard", new Vector2(-1, 108f), true))
+        using (var card = ImRaii.Child("##OutEchoCard", new Vector2(-1, 112f), true, CardFlags))
         {
             if (card.Success)
             {
@@ -523,29 +524,20 @@ public sealed class OnboardingWindow : Window
                     config.OutputToEcho = toEcho;
                     config.Save();
                 }
-                ImGui.TextDisabled("Printed as /echo — only you can see it, never sent to other players.");
+                ImGui.TextDisabled("Shows up as /echo so only you can see it. Nothing is ever sent to other players.");
                 ImGui.Spacing();
 
                 using (ImRaii.Disabled(!config.OutputToEcho))
                 {
-                    var colorOpt = ModelPresets.EchoColors.FirstOrDefault(c => c.UiForegroundId == config.EchoColorId) ?? ModelPresets.EchoColors[0];
+                    var echoColorId = config.EchoColorId;
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted("Text color:");
                     ImGui.SameLine(0, 8);
                     ImGui.SetNextItemWidth(175f);
-                    using (var combo = ImRaii.Combo("##OnbEchoColor", colorOpt.Label))
+                    if (ConfigWindow.DrawEchoColorCombo("##OnbEchoColor", ref echoColorId))
                     {
-                        if (combo.Success)
-                        {
-                            foreach (var opt in ModelPresets.EchoColors)
-                            {
-                                if (ImGui.Selectable(opt.Label, opt.UiForegroundId == config.EchoColorId))
-                                {
-                                    config.EchoColorId = opt.UiForegroundId;
-                                    config.Save();
-                                }
-                            }
-                        }
+                        config.EchoColorId = echoColorId;
+                        config.Save();
                     }
                     ImGui.SameLine(0, 10);
                     if (ImGui.Button("Send a test line to chat"))
@@ -557,12 +549,12 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutLiveCard", new Vector2(-1, 78f), true))
+        using (var card = ImRaii.Child("##OutLiveCard", new Vector2(-1, 84f), true, CardFlags))
         {
             if (card.Success)
             {
                 ImGui.TextUnformatted("Popout Live Chat window (Optional)");
-                ImGui.TextDisabled("A separate chat box where you can click T on any message and type replies at the bottom.");
+                ImGui.TextDisabled("A separate chat window where you can click T on any message and type replies at the bottom.");
                 ImGui.Spacing();
                 if (ImGui.Button("Open Live Chat window"))
                     openLiveChat();
@@ -574,12 +566,12 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutChannelsCard", new Vector2(-1, 144f), true))
+        using (var card = ImRaii.Child("##OutChannelsCard", new Vector2(-1, 148f), true, CardFlags))
         {
             if (card.Success)
             {
                 ImGui.TextUnformatted("Which chat channels should Babel watch?");
-                ImGui.TextDisabled("System messages and battle logs are always ignored.");
+                ImGui.TextDisabled("System messages and battle logs are always skipped.");
                 ImGui.Spacing();
 
                 using var tbl = ImRaii.Table("##OnbChGrid", 4, ImGuiTableFlags.SizingStretchSame);
@@ -605,7 +597,7 @@ public sealed class OnboardingWindow : Window
     private void DrawTryItStep()
     {
         ImGui.TextColored(Blue, "Step 5: Try it out!");
-        ImGui.TextDisabled("Click a sample message below (or type your own) to see Babel in action.");
+        ImGui.TextDisabled("Click a sample line below or type your own to make sure everything works.");
         ImGui.Spacing();
 
         var notReady = config.BackendMode == BackendMode.ManagedLocal && (!localServer.HasRuntime || !localServer.HasActiveModel());
@@ -702,16 +694,23 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, AccentBg))
-        using (var tips = ImRaii.Child("##OnbShortcuts", new Vector2(-1, 118f), true))
+        using (var tips = ImRaii.Child("##OnbShortcuts", new Vector2(-1, 122f), true, CardFlags))
         {
             if (tips.Success)
             {
                 ImGui.TextColored(Blue, "Handy shortcuts to remember");
                 ImGui.Spacing();
-                ImGui.BulletText("/babel          — Open Settings and the Reply Translator");
-                ImGui.BulletText("/babel chat     — Open the Live Chat popout window");
-                ImGui.BulletText("/babel guide    — Replay this setup guide anytime (also in Settings)");
-                ImGui.BulletText("Glossaries tab  — Add your static's nicknames or custom raid terms");
+                using var tbl = ImRaii.Table("##OnbShortcutsTbl", 2, ImGuiTableFlags.SizingStretchProp);
+                if (tbl.Success)
+                {
+                    ImGui.TableSetupColumn("Cmd", ImGuiTableColumnFlags.WidthFixed, 118f);
+                    ImGui.TableSetupColumn("Desc", ImGuiTableColumnFlags.WidthStretch);
+
+                    DrawShortcutRow("/babel", "Open Settings and the reply translator");
+                    DrawShortcutRow("/babel chat", "Open the Live Chat popout window");
+                    DrawShortcutRow("/babel guide", "Run this setup guide again anytime (also in Settings)");
+                    DrawShortcutRow("Glossaries tab", "Add your static's nicknames or custom raid terms");
+                }
             }
         }
     }
@@ -797,7 +796,7 @@ public sealed class OnboardingWindow : Window
     private void DrawFeatureCard(string title, string body)
     {
         using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg);
-        using var card = ImRaii.Child($"##Feat_{title}", new Vector2(-1, 68f), true);
+        using var card = ImRaii.Child($"##Feat_{title}", new Vector2(-1, 72f), true, CardFlags);
         if (!card.Success)
             return;
 
@@ -805,6 +804,15 @@ public sealed class OnboardingWindow : Window
         ImGui.PushTextWrapPos(0f);
         ImGui.TextColored(Muted, body);
         ImGui.PopTextWrapPos();
+    }
+
+    private static void DrawShortcutRow(string command, string description)
+    {
+        ImGui.TableNextRow();
+        ImGui.TableNextColumn();
+        ImGui.BulletText(command);
+        ImGui.TableNextColumn();
+        ImGui.TextUnformatted(description);
     }
 
     private void DrawSourceCheck(string langId, string label)

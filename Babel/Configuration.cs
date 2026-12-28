@@ -80,7 +80,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool EchoShowChannelTag { get; set; } = true;
     public bool EchoShowWorld { get; set; } = true;
     public bool EchoShowOriginal { get; set; } = false;
-    public ushort EchoColorId { get; set; } = 37; // Soft Sky Blue
+    public ushort EchoColorId { get; set; } = 35; // Soft Sky Blue
 
     // Output: Dedicated translation window & Live Chat popout
     public bool OutputToWindow { get; set; } = false;
@@ -121,6 +121,21 @@ public sealed class Configuration : IPluginConfiguration
             };
             Tone = TranslationTone.Casual;
             Version = 2;
+            changed = true;
+        }
+
+        if (Version < 3)
+        {
+            EchoColorId = EchoColorId switch
+            {
+                37 => 35,  // Soft Sky Blue
+                43 => 72,  // Mint Green
+                54 => 48,  // Soft Lavender
+                57 => 74,  // Warm Sand
+                48 => 579, // Crisp Cyan
+                _ => EchoColorId,
+            };
+            Version = 3;
             changed = true;
         }
 

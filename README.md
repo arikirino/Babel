@@ -30,7 +30,7 @@ I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messa
 | `/babel on` / `/babel off` | Turn auto-translate on or off |
 
 ## Custom glossaries
-Add, edit, search, or override words directly in-game from the **Glossaries** tab — no JSON editing required. You can also import or drop `.json` files into `%APPDATA%\XIVLauncher\pluginConfigs\Babel\glossaries\` (via **Open folder**):
+Add, edit, search, or override words directly in-game from the **Glossaries** tab, no JSON editing required. You can also import or drop `.json` files into `%APPDATA%\XIVLauncher\pluginConfigs\Babel\glossaries\` (via **Open folder**):
 
 ```json
 {

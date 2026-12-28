@@ -56,7 +56,7 @@ public static class ModelPresets
             "~1.5 GB",
             "HY-MT1.5-1.8B.Q6_K.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q6_K.gguf",
-            "Better tone and nuance if you have 2 GB VRAM to spare."),
+            "A bit smoother if you have 2 GB VRAM to spare."),
         new(
             "hymt-q3",
             "HY-MT 1.8B (Light)",
@@ -64,7 +64,7 @@ public static class ModelPresets
             "~0.9 GB",
             "HY-MT1.5-1.8B.Q3_K_S.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q3_K_S.gguf",
-            "Lowest VRAM use. Fine for short chat lines."),
+            "Lightest on VRAM. Good for short chat lines."),
         new(
             "hymt-q8",
             "HY-MT 1.8B (High)",
@@ -72,7 +72,7 @@ public static class ModelPresets
             "~1.9 GB",
             "HY-MT1.5-1.8B.Q8_0.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q8_0.gguf",
-            "Highest quality HY-MT option if you have over 2 GB VRAM free."),
+            "Best quality HY-MT option if you have over 2 GB VRAM free."),
         new(
             "qwen25-3b-q4",
             "Qwen 2.5 3B (Tone Control)",
@@ -80,7 +80,7 @@ public static class ModelPresets
             "~2.1 GB",
             "qwen2.5-3b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            "Follows Casual/Polite/Raid style settings closely (best for JP/CN into English; HY-MT is more accurate for replies).",
+            "Follows Casual/Polite/Raid styles better (great for reading JP/CN in English; HY-MT is usually better for replies).",
             IsHyMt: false),
         new(
             "qwen25-1.5b-q4",
@@ -89,7 +89,7 @@ public static class ModelPresets
             "~1.1 GB",
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "General small AI model alternative that handles JP and CN well.",
+            "General small model that handles JP and CN well.",
             IsHyMt: false),
     ];
 
@@ -144,16 +144,19 @@ public static class ModelPresets
     public static readonly IReadOnlyList<EchoColorOption> EchoColors =
     [
         new(0, "Default (Echo Gray)", 0xFFD0D0D0),
-        new(37, "Soft Sky Blue", 0xFFFFD8A6),
-        new(43, "Mint Green", 0xFFB8E8B8),
-        new(54, "Soft Lavender", 0xFFF2C8D8),
-        new(57, "Warm Sand", 0xFFA8D8F0),
-        new(48, "Crisp Cyan", 0xFFF0E49C),
+        new(35, "Soft Sky Blue", 0xFFECC779),
+        new(72, "Mint Green", 0xFFC0FFC0),
+        new(48, "Soft Lavender", 0xFFFF81AA),
+        new(74, "Warm Sand", 0xFF97DCFC),
+        new(579, "Crisp Cyan", 0xFFF0F080),
         new(1, "Pure White", 0xFFFFFFFF),
     ];
 
     public static LocalModelPreset GetLocalPreset(string id)
         => LocalModels.FirstOrDefault(m => m.Id == id) ?? LocalModels[0];
+
+    public static EchoColorOption GetEchoColor(ushort uiForegroundId)
+        => EchoColors.FirstOrDefault(c => c.UiForegroundId == uiForegroundId) ?? EchoColors[0];
 
     public static string GetShortTag(XivChatType type)
         => PlayerChannels.FirstOrDefault(c => c.Type == type)?.ShortTag ?? type.ToString();

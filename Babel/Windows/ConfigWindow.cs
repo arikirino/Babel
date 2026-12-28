@@ -97,9 +97,6 @@ public sealed class ConfigWindow : Window
         ("en", "English"),
     ];
 
-    // Target language custom input toggle
-    private bool customIncomingTarget;
-
     // Cleanup / uninstall state
     private bool confirmRemoveAll;
     private bool isRemovingAll;
@@ -127,9 +124,6 @@ public sealed class ConfigWindow : Window
         this.logWindow = logWindow;
         this.liveChatWindow = liveChatWindow;
         this.openOnboarding = openOnboarding;
-
-        customIncomingTarget = !TranslationOptions.TargetLanguages.Any(t =>
-            string.Equals(t.Value, config.TargetLanguage, StringComparison.OrdinalIgnoreCase));
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -498,32 +492,13 @@ public sealed class ConfigWindow : Window
                 if (table.Success)
                 {
                     FormRow("Translate to", "Language you want to read incoming chat in.");
-                    if (!customIncomingTarget)
+                    var target = config.TargetLanguage;
+                    ImGui.SetNextItemWidth(-1);
+                    if (DrawTargetLanguageCombo("##IncomingTarget", ref target, shortLabels: false))
                     {
-                        var target = config.TargetLanguage;
-                        ImGui.SetNextItemWidth(-64f);
-                        if (DrawTargetLanguageCombo("##IncomingTarget", ref target, shortLabels: false))
-                        {
-                            config.TargetLanguage = target;
-                            config.Save();
-                            translator.ClearCache();
-                        }
-                        ImGui.SameLine(0, 4);
-                        if (ImGui.Button("Custom##Target", new Vector2(-1, 0)))
-                            customIncomingTarget = true;
-                    }
-                    else
-                    {
-                        var target = config.TargetLanguage;
-                        ImGui.SetNextItemWidth(-64f);
-                        if (ImGui.InputText("##IncomingTargetCustom", ref target, 48))
-                        {
-                            config.TargetLanguage = target;
-                            config.Save();
-                        }
-                        ImGui.SameLine(0, 4);
-                        if (ImGui.Button("List##Target", new Vector2(-1, 0)))
-                            customIncomingTarget = false;
+                        config.TargetLanguage = target;
+                        config.Save();
+                        translator.ClearCache();
                     }
 
                     FormRow("Translate from", "Languages that get translated automatically.");
@@ -702,7 +677,7 @@ public sealed class ConfigWindow : Window
 
             if (loaded.Count == 0)
             {
-                ImGui.TextDisabled("No glossaries yet — add a word above to create My Custom Words.");
+                ImGui.TextDisabled("No glossaries yet. Add a word above to create My Custom Words.");
             }
             else
             {
@@ -1032,7 +1007,7 @@ public sealed class ConfigWindow : Window
 
         if (filtered.Count == 0)
         {
-            ImGui.TextDisabled(selected.Entries.Count == 0 ? "No words in this list yet — add one above." : "No matching words.");
+            ImGui.TextDisabled(selected.Entries.Count == 0 ? "No words in this list yet. Add one above." : "No matching words.");
             return;
         }
 
@@ -1073,7 +1048,7 @@ public sealed class ConfigWindow : Window
                     meaningInput = entry.Meaning;
                     aliasesInput = entry.EnAliases is { Length: > 0 } ? string.Join(", ", entry.EnAliases) : string.Empty;
                     exactWordOnly = string.Equals(entry.Match, "standalone", StringComparison.OrdinalIgnoreCase);
-                    glossaryMessage = $"Loaded '{entry.Term}' — edit it above and click Add word to override it.";
+                    glossaryMessage = $"Loaded '{entry.Term}'. Edit it above and click Add word to override it.";
                     glossaryMessageIsError = false;
                 }
                 Tooltip("Copy this word into My Custom Words with your own definition.");
@@ -1392,21 +1367,12 @@ public sealed class ConfigWindow : Window
                         }
 
                         FormRow("Color");
-                        var colorOpt = ModelPresets.EchoColors.FirstOrDefault(c => c.UiForegroundId == config.EchoColorId) ?? ModelPresets.EchoColors[0];
+                        var echoColorId = config.EchoColorId;
                         ImGui.SetNextItemWidth(190f);
-                        using (var combo = ImRaii.Combo("##EchoColor", colorOpt.Label))
+                        if (DrawEchoColorCombo("##EchoColor", ref echoColorId))
                         {
-                            if (combo.Success)
-                            {
-                                foreach (var opt in ModelPresets.EchoColors)
-                                {
-                                    if (ImGui.Selectable(opt.Label, opt.UiForegroundId == config.EchoColorId))
-                                    {
-                                        config.EchoColorId = opt.UiForegroundId;
-                                        config.Save();
-                                    }
-                                }
-                            }
+                            config.EchoColorId = echoColorId;
+                            config.Save();
                         }
                     }
                 }
@@ -1425,7 +1391,7 @@ public sealed class ConfigWindow : Window
                 {
                     if (box.Success)
                     {
-                        var colorOpt = ModelPresets.EchoColors.FirstOrDefault(c => c.UiForegroundId == config.EchoColorId) ?? ModelPresets.EchoColors[0];
+                        var colorOpt = ModelPresets.GetEchoColor(config.EchoColorId);
                         ImGui.TextColored(ImGui.ColorConvertU32ToFloat4(colorOpt.PreviewAbgr), BuildEchoPreviewText());
                     }
                 }
@@ -1447,7 +1413,7 @@ public sealed class ConfigWindow : Window
                 FormRow("Translator", "Choose how Babel runs translations.");
                 var mode = (int)config.BackendMode;
                 ImGui.SetNextItemWidth(-1);
-                if (ImGui.Combo("##BackendMode", ref mode, "Built-in local AI (recommended)\0Other local app (Ollama / LM Studio)\0Cloud API key (OpenAI / Gemini / DeepSeek)\0"))
+                if (ImGui.Combo("##BackendMode", ref mode, "Local AI Model\0Other local app (Ollama / LM Studio)\0Cloud API key (OpenAI / Gemini / DeepSeek)\0"))
                 {
                     config.BackendMode = (BackendMode)mode;
                     config.Save();
@@ -2018,6 +1984,35 @@ public sealed class ConfigWindow : Window
                 ImGui.SetItemDefaultFocus();
         }
         return changed;
+    }
+
+    public static bool DrawEchoColorCombo(string id, ref ushort currentColorId)
+    {
+        var current = currentColorId;
+        var match = ModelPresets.GetEchoColor(current);
+
+        using (ImRaii.PushColor(ImGuiCol.Text, ImGui.ColorConvertU32ToFloat4(match.PreviewAbgr)))
+        using (var combo = ImRaii.Combo(id, match.Label))
+        {
+            if (!combo.Success)
+                return false;
+
+            var changed = false;
+            foreach (var opt in ModelPresets.EchoColors)
+            {
+                var selected = opt.UiForegroundId == current;
+                using var txtCol = ImRaii.PushColor(ImGuiCol.Text, ImGui.ColorConvertU32ToFloat4(opt.PreviewAbgr));
+                if (ImGui.Selectable(opt.Label, selected))
+                {
+                    currentColorId = opt.UiForegroundId;
+                    current = opt.UiForegroundId;
+                    changed = true;
+                }
+                if (selected)
+                    ImGui.SetItemDefaultFocus();
+            }
+            return changed;
+        }
     }
 
     public static bool DrawSendChannelCombo(string id, ref string currentCommand)

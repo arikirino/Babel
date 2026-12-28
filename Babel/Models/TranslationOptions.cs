@@ -33,11 +33,11 @@ public static class TranslationOptions
 {
     public static readonly IReadOnlyList<ToneOption> Tones =
     [
-        new(TranslationTone.Casual, "Casual (in-game)", "Close to the original meaning, just relaxed everyday chat wording."),
-        new(TranslationTone.Friendly, "Friendly", "Close to the original meaning, just warm and natural instead of clinical."),
-        new(TranslationTone.Polite, "Polite / Keigo", "Close to the original meaning, phrased politely (good for JP PF or tells)."),
-        new(TranslationTone.Raid, "Raid shorthand", "Close to the original meaning using short callout terms (tb, mit, kb, spread, stack)."),
-        new(TranslationTone.Literal, "Direct / Literal", "Closest word-for-word translation."),
+        new(TranslationTone.Casual, "Casual (in-game)", "Relaxed everyday chat wording that still keeps the original meaning."),
+        new(TranslationTone.Friendly, "Friendly", "Warm and natural, without sounding stiff or robotic."),
+        new(TranslationTone.Polite, "Polite / Keigo", "Polite phrasing, good for JP PF or tells."),
+        new(TranslationTone.Raid, "Raid shorthand", "Short raid callouts like tb, mit, kb, spread, and stack."),
+        new(TranslationTone.Literal, "Direct / Literal", "Sticks as close to word-for-word as possible."),
     ];
 
     public static readonly IReadOnlyList<SourceLanguageOption> SourceLanguages =
