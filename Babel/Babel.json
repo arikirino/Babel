@@ -2,8 +2,8 @@
   "Author": "ari",
   "Name": "Babel",
   "InternalName": "Babel",
-  "Punchline": "Translate FFXIV chat locally or with an API key.",
-  "Description": "Translates player chat (Say, Party, FC, CWLS, Tells, and more) using a small local AI model or your own API key, with a reply box for translating back. Includes JP and CN FFXIV glossaries and casual tone options.",
+  "Punchline": "Chat and Party Finder translator for FFXIV.",
+  "Description": "Translates player chat and Party Finder listings using a local AI or your own API key, with a reply box to translate back. Tuned for casual EN <-> JP chat, with built-in JP/CN FFXIV glossaries.",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/arikirino/Babel",
   "Tags": [
