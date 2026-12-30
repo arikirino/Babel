@@ -163,7 +163,7 @@ public sealed class LiveChatWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Auto-translate incoming messages.");
+            ImGui.SetTooltip("Auto-translate incoming chat");
 
         ImGui.SameLine(0, 8);
         var replace = config.WindowReplaceOriginal;
@@ -173,7 +173,7 @@ public sealed class LiveChatWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Replace original messages with their translation.");
+            ImGui.SetTooltip("Replace original with translation");
 
         ImGui.SameLine(0, 8);
         var echo = config.LiveChatEchoManual;
@@ -183,7 +183,7 @@ public sealed class LiveChatWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Also print manual translations to /echo.");
+            ImGui.SetTooltip("Also print to /echo");
 
         ImGui.SameLine(0, 8);
         var compose = config.LiveChatShowComposeBar;
@@ -193,7 +193,7 @@ public sealed class LiveChatWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Show outgoing translate bar at the bottom.");
+            ImGui.SetTooltip("Show reply bar at bottom");
 
         ImGui.SameLine(0, 8);
         var glossaryOn = config.IncludeFfxivGlossary;
@@ -203,7 +203,7 @@ public sealed class LiveChatWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Translates message with glossary support.");
+            ImGui.SetTooltip("Use FFXIV and custom glossaries");
 
         ImGui.SameLine(0, 8);
         ImGui.SetNextItemWidth(100);
@@ -225,7 +225,7 @@ public sealed class LiveChatWindow : Window
             if (ImGui.SmallButton("Stop AI"))
                 localServer.Stop();
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Stop the local AI and free GPU memory.");
+                ImGui.SetTooltip("Frees GPU memory");
         }
     }
 
@@ -411,7 +411,7 @@ public sealed class LiveChatWindow : Window
         {
             ImGui.TextColored(new Vector4(0.95f, 0.78f, 0.40f, 1f), "[Macro]");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"Combined {entry.MacroLineCount}-line macro burst into one translation.");
+                ImGui.SetTooltip($"Combined {entry.MacroLineCount}-line macro");
             ImGui.SameLine(0, 4);
         }
 
@@ -424,8 +424,8 @@ public sealed class LiveChatWindow : Window
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetTooltip(showingGlossary
-                    ? "Translated with glossary support."
-                    : "Has a saved glossary translation. Re-enable Glossary to restore it.");
+                    ? "Translated with glossary"
+                    : "Saved glossary translation (turn on Glossary)");
             }
             ImGui.SameLine(0, 4);
         }

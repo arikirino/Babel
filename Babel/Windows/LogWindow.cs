@@ -84,7 +84,7 @@ public sealed class LogWindow : Window
                 config.Save();
             }
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Replace original messages with their translation.");
+                ImGui.SetTooltip("Replace original with translation");
 
             ImGui.SameLine(0, 8);
             if (ImGui.SmallButton("Clear"))
@@ -106,7 +106,7 @@ public sealed class LogWindow : Window
                 if (ImGui.SmallButton("Stop AI"))
                     localServer.Stop();
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Stop the local AI and free GPU memory.");
+                    ImGui.SetTooltip("Frees GPU memory");
             }
 
             DrawProgressBarIfBusy(translator);

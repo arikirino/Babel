@@ -154,7 +154,7 @@ public sealed partial class TranslationService : IDisposable
         try
         {
             if (string.IsNullOrWhiteSpace(baseUrl))
-                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Endpoint URL is not configured.");
+                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Endpoint URL isn't set. Check Settings > Model.");
 
             if (config.BackendMode == BackendMode.ManagedLocal)
             {
@@ -179,7 +179,7 @@ public sealed partial class TranslationService : IDisposable
             }
 
             if (config.BackendMode == BackendMode.ApiKey && string.IsNullOrWhiteSpace(apiKey))
-                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "API key is empty.");
+                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Add an API key in Settings > Model.");
 
             var endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
             var targetCode = TranslationOptions.NormalizeTargetCode(target);
@@ -194,7 +194,7 @@ public sealed partial class TranslationService : IDisposable
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, httpErr);
 
             if (string.IsNullOrWhiteSpace(translated))
-                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Model returned empty text.");
+                return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Model returned an empty reply. Try again.");
 
             translated = PostProcess(trimmed, translated, targetCode, preserveNewlines);
 
@@ -258,16 +258,16 @@ public sealed partial class TranslationService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Translation timed out. The model may still be loading — try again.");
+            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Translation timed out. The model may still be loading. Try again.");
         }
         catch (HttpRequestException ex)
         {
             log.Warning(ex, "Translation HTTP connection failed.");
             var friendly = config.BackendMode == BackendMode.ExternalLocal
-                ? "Could not connect to Ollama / LM Studio. Make sure it's running and check the address in Settings > Model."
+                ? "Can't connect to Ollama or LM Studio. Make sure it's running and check the address in Settings > Model."
                 : config.BackendMode == BackendMode.ApiKey
-                    ? "Could not reach the API server. Check your internet connection and Base URL in Settings > Model."
-                    : "Could not reach the local AI. Try clicking Start in Settings > Model.";
+                    ? "Can't reach the API server. Check your connection and Base URL in Settings > Model."
+                    : "Can't reach the local AI. Try starting it in Settings > Model.";
             return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, friendly);
         }
         catch (Exception ex)
@@ -362,12 +362,12 @@ public sealed partial class TranslationService : IDisposable
             log.Warning($"Translation request failed: {rawErr}");
             var friendly = statusCode switch
             {
-                401 or 403 => "API key was rejected. Double-check your key in Settings > Model.",
+                401 or 403 => "API key rejected. Check your key in Settings > Model.",
                 404 => config.BackendMode == BackendMode.ExternalLocal
-                    ? $"Model '{model}' or endpoint was not found. Make sure that model is installed in Ollama / LM Studio."
-                    : $"Model '{model}' or endpoint URL was not found. Check Settings > Model.",
-                429 => "Rate limit reached by the API provider. Wait a moment and try again.",
-                >= 500 and < 600 => "The translation server had a temporary error. Try again in a moment.",
+                    ? $"Couldn't find model '{model}' or endpoint. Make sure it's installed in Ollama or LM Studio."
+                    : $"Couldn't find model '{model}' or endpoint URL. Check Settings > Model.",
+                429 => "API rate limit reached. Wait a moment and try again.",
+                >= 500 and < 600 => "Translation server error. Try again in a moment.",
                 _ => rawErr,
             };
             return (string.Empty, friendly);

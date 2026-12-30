@@ -261,7 +261,7 @@ public sealed class ConfigWindow : Window
             config.Enabled = enabled;
             config.Save();
         }
-        Tooltip("Auto-translate incoming messages on your chosen channels.");
+        Tooltip("Auto-translate incoming chat");
 
         ImGui.SameLine(0, 14);
         var (statusColor, statusText) = GetBackendStatus();
@@ -277,7 +277,7 @@ public sealed class ConfigWindow : Window
                     if (ImGui.SmallButton("Stop"))
                         localServer.Stop();
                 }
-                Tooltip("Stop the local AI and free GPU memory.");
+                Tooltip("Frees GPU memory");
             }
             else if (localServer.HasRuntime && localServer.HasActiveModel())
             {
@@ -288,7 +288,7 @@ public sealed class ConfigWindow : Window
                     if (ImGui.SmallButton("Start"))
                         _ = localServer.StartAsync();
                 }
-                Tooltip("Start the local AI translator now.");
+                Tooltip("Start local AI");
             }
             else
             {
@@ -299,7 +299,7 @@ public sealed class ConfigWindow : Window
                     if (ImGui.SmallButton("Set up"))
                         openOnboarding();
                 }
-                Tooltip("Open the 1-click setup guide.");
+                Tooltip("Open setup guide");
             }
         }
 
@@ -314,19 +314,19 @@ public sealed class ConfigWindow : Window
 
         if (ImGui.Button("Setup Guide", new Vector2(guideW, 0)))
             openOnboarding();
-        Tooltip("Walk through languages, translator setup, and quick test.");
+        Tooltip("Guided setup and quick test");
         ImGui.SameLine(0, gap);
         if (ImGui.Button("Live Chat", new Vector2(chatW, 0)))
             liveChatWindow.Toggle();
-        Tooltip("Open the Live Chat popout window (/babel chat).");
+        Tooltip("Popout chat (/babel chat)");
         ImGui.SameLine(0, gap);
         if (ImGui.Button("PF", new Vector2(pfW, 0)))
             pfWindow.Toggle();
-        Tooltip("Open the Party Finder translator (/babel pf).");
+        Tooltip("Party Finder translator (/babel pf)");
         ImGui.SameLine(0, gap);
         if (ImGui.Button("Log", new Vector2(logW, 0)))
             logWindow.Toggle();
-        Tooltip("Open the translated-only Log window (/babel log).");
+        Tooltip("Translated log (/babel log)");
     }
 
     private void DrawSidebar()
@@ -392,7 +392,7 @@ public sealed class ConfigWindow : Window
 
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Translate a message");
-        Tooltip("Type a reply to send in another language, or paste a foreign message and switch To → your language.");
+        Tooltip("Translate a reply or pasted message");
         ImGui.Separator();
         ImGui.Spacing();
 
@@ -401,7 +401,7 @@ public sealed class ConfigWindow : Window
         {
             if (table.Success)
             {
-                FormRow("To", "Language to translate your message into.");
+                FormRow("To", "Target language");
                 var target = config.ComposeTargetLanguage;
                 ImGui.SetNextItemWidth(Scale(165f));
                 if (DrawTargetLanguageCombo("##ComposeTarget", ref target, shortLabels: false))
@@ -422,10 +422,10 @@ public sealed class ConfigWindow : Window
                     }
                 }
 
-                FormRow("Style", "Tone used for both incoming and outgoing chat. Best with Qwen 3B or Cloud API models.");
+                FormRow("Style", "Applies to incoming and outgoing chat");
                 DrawToneCombo("##ComposeTone");
                 if (translator.IsActiveModelHyMt())
-                    ImGui.TextDisabled("HY-MT uses a built-in natural style. Pick Qwen 3B or Cloud API in Model for full tone control.");
+                    ImGui.TextDisabled("HY-MT uses a fixed natural style. Pick Qwen 3B or Cloud API for tone control.");
             }
         }
 
@@ -464,7 +464,7 @@ public sealed class ConfigWindow : Window
             if (ImGui.Button(isChecking ? "Checking..." : "Check meaning", new Vector2(Scale(112f), 0)))
                 StartBackCheck();
         }
-        Tooltip($"Translate the result back into {config.TargetLanguage} to double-check what it says.");
+        Tooltip($"Translate back into {config.TargetLanguage}");
 
         ImGui.SameLine(0, 6);
         using (ImRaii.Disabled(string.IsNullOrEmpty(composeOutput) || isComposing))
@@ -482,7 +482,7 @@ public sealed class ConfigWindow : Window
                 config.Save();
             }
         }
-        Tooltip("Move the translation into the input box and flip the target language.");
+        Tooltip("Move result to input and flip languages");
 
         ImGui.SameLine(0, 6);
         if (ImGui.Button("Clear", new Vector2(Scale(60f), 0)))
@@ -542,7 +542,7 @@ public sealed class ConfigWindow : Window
                 composeStatus = "Copied with chat command.";
                 composeStatusIsError = false;
             }
-            Tooltip("Copy with the chat command prefix (for example /p ...).");
+            Tooltip("Include chat prefix (like /p)");
 
             ImGui.SameLine(0, 10);
             ImGui.SetNextItemWidth(Scale(120f));
@@ -564,7 +564,7 @@ public sealed class ConfigWindow : Window
                     composeStatusIsError = !ok;
                 });
             }
-            Tooltip("Send directly to FFXIV chat using the selected channel.");
+            Tooltip("Send to chosen chat channel");
         }
 
         if (!string.IsNullOrEmpty(composeStatus))
@@ -644,7 +644,7 @@ public sealed class ConfigWindow : Window
             {
                 if (table.Success)
                 {
-                    FormRow("Translate to", "Language you want to read incoming chat in.");
+                    FormRow("Translate to", "Language for incoming chat");
                     var target = config.TargetLanguage;
                     ImGui.SetNextItemWidth(-1);
                     if (DrawTargetLanguageCombo("##IncomingTarget", ref target, shortLabels: false))
@@ -656,15 +656,15 @@ public sealed class ConfigWindow : Window
                         translator.ClearCache();
                     }
 
-                    FormRow("Translate from", "Languages that get translated automatically.");
+                    FormRow("Translate from", "Languages to auto-translate");
                     DrawSourceLanguageSelector();
 
-                    FormRow("Style", "Default is casual in-game chat. Best with Qwen 3B or Cloud API models.");
+                    FormRow("Style", "Tone for Qwen 3B or Cloud API");
                     DrawToneCombo("##GlobalTone");
                     if (translator.IsActiveModelHyMt())
-                        ImGui.TextDisabled("HY-MT uses a built-in natural style. Pick Qwen 3B or Cloud API in Model for full tone control.");
+                        ImGui.TextDisabled("HY-MT uses a fixed natural style. Pick Qwen 3B or Cloud API for tone control.");
 
-                    FormRow("Chat context", "Shares the last few lines from the same channel so short replies make more sense.");
+                    FormRow("Chat context", "Uses recent lines for short replies");
                     var ctxOn = config.EnableContextWindow;
                     if (ImGui.Checkbox("Use recent messages as context", ref ctxOn))
                     {
@@ -709,7 +709,7 @@ public sealed class ConfigWindow : Window
                 glossary.BumpRevision();
                 translator.ClearCache();
             }
-            Tooltip("Applies FFXIV terms and your custom words automatically during translation.");
+            Tooltip("Applies FFXIV and custom terms");
 
             var loaded = glossary.Glossaries;
             var activeLists = loaded.Count(g => !config.DisabledGlossaryIds.Contains(g.Id));
@@ -743,7 +743,7 @@ public sealed class ConfigWindow : Window
             ImGui.Spacing();
             var customPrompt = config.CustomPrompt;
             ImGui.TextUnformatted("Custom prompt override");
-            Tooltip("Optional. Leave empty to use Babel's built-in style and glossary prompt. Supports {target} and {tone}.");
+            Tooltip("Optional. Supports {target} and {tone}.");
             ImGui.SetNextItemWidth(-1);
             if (ImGui.InputTextMultiline("##CustomPrompt", ref customPrompt, 1024, new Vector2(-1, 76f)))
             {
@@ -765,7 +765,7 @@ public sealed class ConfigWindow : Window
             glossary.BumpRevision();
             translator.ClearCache();
         }
-        Tooltip("Applies FFXIV terms and your custom words automatically during translation.");
+        Tooltip("Applies FFXIV and custom terms");
 
         ImGui.SameLine(0, 14);
         if (ImGui.SmallButton("Reload"))
@@ -778,7 +778,7 @@ public sealed class ConfigWindow : Window
         ImGui.SameLine(0, 6);
         if (ImGui.SmallButton("Open folder"))
             glossary.OpenUserFolder();
-        Tooltip("Open your custom glossaries folder in File Explorer to back up or share .json files.");
+        Tooltip("Open custom glossaries folder");
 
         ImGui.SameLine(0, 6);
         if (ImGui.SmallButton(showNewListForm ? "Cancel new list" : "+ New list"))
@@ -857,7 +857,7 @@ public sealed class ConfigWindow : Window
 
             // Glossary list selector
             ImGui.TextUnformatted("Glossary Lists");
-            Tooltip("Check a list to enable it. Click a list to view, search, or edit its words.");
+            Tooltip("Check to enable; click to browse");
             ImGui.Separator();
 
             if (loaded.Count == 0)
@@ -1006,7 +1006,7 @@ public sealed class ConfigWindow : Window
             ImGui.TextColored(Blue, $"Editing word in {targetName}");
         else
             ImGui.TextUnformatted("Add a word or definition");
-        Tooltip("Works in both directions for custom lists (e.g. ナスマッチャ ↔ Eggplant Matcha).");
+        Tooltip("Matches both ways in custom lists");
 
         var submit = false;
         using (var pair = ImRaii.Table("##WordPairInputs", 2, ImGuiTableFlags.SizingStretchSame))
@@ -1030,11 +1030,11 @@ public sealed class ConfigWindow : Window
         ImGui.SetNextItemWidth(Scale(185f));
         if (ImGui.InputTextWithHint("##WordAliases", "Extra spellings (optional)", ref aliasesInput, 200, ImGuiInputTextFlags.EnterReturnsTrue))
             submit = true;
-        Tooltip("Optional comma-separated extra spellings or nicknames that should also map to this word.");
+        Tooltip("Comma-separated extra spellings");
 
         ImGui.SameLine(0, 8);
         ImGui.Checkbox("Whole word##WordExact", ref exactWordOnly);
-        Tooltip("Only match when surrounded by spaces or punctuation (useful for 1-character or short words).");
+        Tooltip("Match standalone words only");
 
         ImGui.SameLine(0, 8);
         var btnWidth = isEditing ? 128f : 86f;
@@ -1146,7 +1146,7 @@ public sealed class ConfigWindow : Window
                     translator.ClearCache();
                 }
             }
-            Tooltip("Creates an editable copy of this built-in list so you can edit or delete any word in it.");
+            Tooltip("Make an editable copy");
         }
         else if (selected.OverridesBuiltIn)
         {
@@ -1161,7 +1161,7 @@ public sealed class ConfigWindow : Window
                     translator.ClearCache();
                 }
             }
-            Tooltip("Discards your edits to this built-in list and restores the default terms.");
+            Tooltip("Restore default built-in terms");
         }
         else
         {
@@ -1276,7 +1276,7 @@ public sealed class ConfigWindow : Window
                     glossaryMessage = $"Loaded '{entry.Term}'. Edit it above and click Add word to override it.";
                     glossaryMessageIsError = false;
                 }
-                Tooltip("Copy this word into My Custom Words with your own definition.");
+                Tooltip("Copy to My Custom Words");
             }
             else
             {
@@ -1422,7 +1422,7 @@ public sealed class ConfigWindow : Window
             config.IgnoreOwnMessages = ignoreSelf;
             config.Save();
         }
-        Tooltip("Skip messages you send. You can still click T in Live Chat to translate any line.");
+        Tooltip("Still translatable via T in Live Chat");
 
         ImGui.SameLine(0, 16);
         var batchMacros = config.BatchRaidMacros;
@@ -1431,7 +1431,7 @@ public sealed class ConfigWindow : Window
             config.BatchRaidMacros = batchMacros;
             config.Save();
         }
-        Tooltip("Combines rapid multi-line raid macros into one translation and skips divider/marker rows.");
+        Tooltip("Combines multi-line macros into one");
 
         ImGui.Spacing();
         ImGui.AlignTextToFramePadding();
@@ -1526,7 +1526,7 @@ public sealed class ConfigWindow : Window
                 config.OutputToEcho = toEcho;
                 config.Save();
             }
-            Tooltip("Prints translations as /echo so only you can see them. Nothing is ever sent to other players.");
+            Tooltip("Only visible to you as /echo");
 
             using (ImRaii.Disabled(!config.OutputToEcho))
             {
@@ -1598,7 +1598,7 @@ public sealed class ConfigWindow : Window
             {
                 if (table.Success)
                 {
-                    FormRow("Display", "Controls how messages appear in Live Chat and Log windows.");
+                    FormRow("Display", "Layout for Live Chat and Log");
                     var displayIdx = config.WindowReplaceOriginal ? 1 : (config.WindowShowOriginal ? 0 : 2);
                     ImGui.SetNextItemWidth(-1);
                     if (ImGui.Combo("##DisplayMode", ref displayIdx, "Original + translation\0Replace original with translation\0Translation only\0"))
@@ -1620,7 +1620,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Opacity", "Background opacity for Live Chat and Log windows.");
+                    FormRow("Opacity", "Popout window background opacity");
                     var alpha = config.WindowBgAlpha;
                     ImGui.SetNextItemWidth(-1);
                     if (ImGui.SliderFloat("##WinAlpha", ref alpha, 0.15f, 1.0f, "%.2f"))
@@ -1629,7 +1629,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Max entries", "History kept in Live Chat and Log windows.");
+                    FormRow("Max entries", "Messages kept in popout windows");
                     var maxEntries = config.WindowMaxEntries;
                     ImGui.SetNextItemWidth(Scale(120f));
                     if (ImGui.InputInt("##MaxEntries", ref maxEntries, 50))
@@ -1644,7 +1644,7 @@ public sealed class ConfigWindow : Window
             {
                 if (grid.Success)
                 {
-                    GridRowCheck("Original on hover", config.WindowOriginalOnHoverOnly, v => config.WindowOriginalOnHoverOnly = v, "Show the original text in a tooltip when hovering a translated line.");
+                    GridRowCheck("Original on hover", config.WindowOriginalOnHoverOnly, v => config.WindowOriginalOnHoverOnly = v);
                     GridRowCheck("Open Log on launch", config.OutputToWindow, v =>
                     {
                         config.OutputToWindow = v;
@@ -1654,8 +1654,8 @@ public sealed class ConfigWindow : Window
                     GridRowCheck("Show @World", config.WindowShowWorld, v => config.WindowShowWorld = v);
                     GridRowCheck("Compact spacing", config.WindowCompactMode, v => config.WindowCompactMode = v);
                     GridRowCheck("Auto-scroll", config.WindowAutoScroll, v => config.WindowAutoScroll = v);
-                    GridRowCheck("Click-through (Log)", config.WindowClickThrough, v => config.WindowClickThrough = v, "Clicks pass through the Log window.");
-                    GridRowCheck("Reply bar (Live Chat)", config.LiveChatShowComposeBar, v => config.LiveChatShowComposeBar = v, "Show the reply box at the bottom of Live Chat.");
+                    GridRowCheck("Click-through (Log)", config.WindowClickThrough, v => config.WindowClickThrough = v, "Clicks pass through Log");
+                    GridRowCheck("Reply bar (Live Chat)", config.LiveChatShowComposeBar, v => config.LiveChatShowComposeBar = v, "Show reply box at bottom");
                 }
             }
 
@@ -1677,7 +1677,7 @@ public sealed class ConfigWindow : Window
         {
             if (table.Success)
             {
-                FormRow("Translator", "Choose how Babel runs translations.");
+                FormRow("Translator", "Translation engine");
                 var mode = (int)config.BackendMode;
                 ImGui.SetNextItemWidth(-1);
                 if (ImGui.Combo("##BackendMode", ref mode, "Local AI Model\0Other local app (Ollama / LM Studio)\0Cloud API key (OpenAI / Gemini / DeepSeek)\0"))
@@ -1731,12 +1731,12 @@ public sealed class ConfigWindow : Window
                 if (ImGui.Button(isRemovingAll ? "Removing..." : "Remove all downloaded files", new Vector2(215, 0)))
                     confirmRemoveAll = true;
             }
-            Tooltip("Stops the local AI and deletes the engine (llama-server) and all downloaded models so you can uninstall Babel cleanly.");
+            Tooltip("Deletes AI engine and downloaded models");
 
             ImGui.SameLine(0, 8);
             if (ImGui.Button("Open data folder"))
                 localServer.OpenDataFolder();
-            Tooltip("Opens Babel's config and download folder in File Explorer.");
+            Tooltip("Open config and downloads folder");
         }
         else
         {
@@ -1814,7 +1814,7 @@ public sealed class ConfigWindow : Window
                         if (ImGui.Button("Download & Start (One Click)", new Vector2(Scale(220f), 0)))
                             _ = localServer.SetupAndStartAsync(currentPreset);
                     }
-                    Tooltip("Downloads the local AI engine and selected model automatically. No other apps needed.");
+                    Tooltip("Downloads engine and model automatically");
                     ImGui.SameLine(0, 10);
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextDisabled($"{currentPreset.DownloadSizeLabel} one-time download");
@@ -1879,7 +1879,7 @@ public sealed class ConfigWindow : Window
                             }
                         }
                     }
-                    Tooltip("Automatically stops the local AI after no translations to free GPU memory. Wakes back up on the next message.");
+                    Tooltip("Stops AI when idle; wakes automatically");
                 }
             }
         }
@@ -1955,7 +1955,7 @@ public sealed class ConfigWindow : Window
 
             ImGui.Spacing();
             ImGui.TextColored(Blue, "Qwen 2.5 1.5B (General)");
-            ImGui.TextDisabled("Smaller tone-control model (~1.5 GB VRAM). Only needed if you want Style control on less VRAM — otherwise HY-MT 1.8B (Balanced) is more accurate at the same size.");
+            ImGui.TextDisabled("Smaller tone-control model (~1.5 GB VRAM). Only needed for Style control on less VRAM; otherwise HY-MT 1.8B (Balanced) is more accurate.");
 
             ImGui.PopTextWrapPos();
             ImGui.Unindent(8f);
@@ -2018,7 +2018,7 @@ public sealed class ConfigWindow : Window
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextUnformatted("AI engine");
-                    Tooltip("Small local engine managed by Babel. No external install needed.");
+                    Tooltip("Managed by Babel; no extra install");
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
                     ImGui.TextColored(localServer.HasRuntime ? Green : Amber, localServer.RuntimeModeLabel);
@@ -2074,7 +2074,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("GPU layers", "99 uses your graphics card (fastest). Set to 0 to run on CPU only.");
+                    FormRow("GPU layers", "99 = GPU (fastest), 0 = CPU only");
                     var ngl = config.GpuLayers;
                     ImGui.SetNextItemWidth(Scale(120f));
                     if (ImGui.InputInt("##GpuLayers", ref ngl))
@@ -2083,7 +2083,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Context size", "Lower values (1024) use less GPU memory.");
+                    FormRow("Context size", "Lower uses less GPU memory");
                     var ctx = config.ContextSize;
                     ImGui.SetNextItemWidth(Scale(120f));
                     if (ImGui.InputInt("##CtxSize", ref ctx, 256))
@@ -2092,7 +2092,7 @@ public sealed class ConfigWindow : Window
                         config.Save();
                     }
 
-                    FormRow("Custom model", "Optional .gguf file path. Overrides the model picked above.");
+                    FormRow("Custom model", "Optional .gguf file override");
                     var customPath = config.CustomGgufPath;
                     ImGui.SetNextItemWidth(-1);
                     if (ImGui.InputTextWithHint("##CustomGguf", "Leave empty to use selected model", ref customPath, 512))

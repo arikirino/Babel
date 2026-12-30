@@ -188,7 +188,7 @@ public sealed class OnboardingWindow : Window
                 ImGui.TextColored(Blue, "Babel translates FFXIV chat for you right in-game.");
                 ImGui.Spacing();
                 ImGui.PushTextWrapPos(0f);
-                ImGui.TextUnformatted("This quick guide will help you pick your languages, set up a translator, and choose where translations show up. You can run it again anytime.");
+                ImGui.TextUnformatted("Pick your languages, set up a translator, and choose where translations appear. You can replay this anytime.");
                 ImGui.PopTextWrapPos();
             }
         }
@@ -642,7 +642,7 @@ public sealed class OnboardingWindow : Window
             using var dlBox = ImRaii.Child("##OnbDlBox", new Vector2(-1, Scale(62f)), true, CardFlags);
             if (dlBox.Success)
             {
-                ImGui.TextColored(Amber, "Finishing download in the background — you can test right here as soon as it's ready!");
+                ImGui.TextColored(Amber, "Finishing download in the background. You can test right here once it's ready!");
                 ImGui.ProgressBar(localServer.DownloadProgress, new Vector2(-84f, 0), localServer.DownloadLabel);
                 ImGui.SameLine(0, 6);
                 if (ImGui.Button("Cancel", new Vector2(-1, 0)))

@@ -453,7 +453,7 @@ public sealed partial class GlossaryManager
         catch (Exception ex)
         {
             log.Warning(ex, $"Failed to create custom glossary '{cleanName}'.");
-            message = $"Could not create glossary: {ex.Message}";
+            message = $"Couldn't create glossary: {ex.Message}";
             return false;
         }
     }
@@ -480,7 +480,7 @@ public sealed partial class GlossaryManager
 
         if (target == null || target.IsBuiltIn)
         {
-            message = "Select a custom glossary (or duplicate a built-in one first).";
+            message = "Pick a custom glossary, or customize a built-in one first.";
             return false;
         }
 
@@ -539,7 +539,7 @@ public sealed partial class GlossaryManager
         var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
         if (target == null || target.IsBuiltIn)
         {
-            message = "Cannot delete entries from a built-in glossary.";
+            message = "Can't delete words from a built-in glossary.";
             return false;
         }
 
@@ -588,7 +588,7 @@ public sealed partial class GlossaryManager
         catch (Exception ex)
         {
             log.Warning(ex, $"Failed to duplicate built-in glossary {glossaryId}.");
-            message = $"Could not copy glossary: {ex.Message}";
+            message = $"Couldn't copy glossary: {ex.Message}";
             return false;
         }
     }
@@ -598,7 +598,7 @@ public sealed partial class GlossaryManager
         var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
         if (target == null || target.IsBuiltIn || !target.OverridesBuiltIn)
         {
-            message = "This glossary is not overriding a built-in list.";
+            message = "This glossary doesn't override a built-in list.";
             return false;
         }
 
@@ -623,7 +623,7 @@ public sealed partial class GlossaryManager
         var target = Glossaries.FirstOrDefault(g => g.Id.Equals(glossaryId, StringComparison.OrdinalIgnoreCase));
         if (target == null || target.IsBuiltIn)
         {
-            message = "Cannot delete a built-in glossary.";
+            message = "Can't delete a built-in glossary.";
             return false;
         }
 

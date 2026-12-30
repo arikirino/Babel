@@ -149,7 +149,7 @@ public sealed partial class LocalServerManager : IDisposable
         {
             log.Error(ex, "Failed to remove all downloaded files.");
             StatusMessage = $"Cleanup failed: {ex.Message}";
-            return (false, $"Some files could not be removed: {ex.Message}");
+            return (false, $"Couldn't remove some files: {ex.Message}");
         }
     }
 
@@ -326,7 +326,7 @@ public sealed partial class LocalServerManager : IDisposable
             var (assetUrl, assetName) = await FindLlamaReleaseAssetAsync(preferredSuffix, fallbackSuffix, ct);
 
             if (string.IsNullOrEmpty(assetUrl) || string.IsNullOrEmpty(assetName))
-                throw new InvalidOperationException("Could not find a Windows build in recent llama.cpp releases.");
+                throw new InvalidOperationException("Couldn't find a Windows build in recent llama.cpp releases.");
 
             Directory.CreateDirectory(baseDir);
             var zipPath = Path.Combine(baseDir, assetName);
@@ -553,7 +553,7 @@ public sealed partial class LocalServerManager : IDisposable
             };
 
             if (!proc.Start())
-                throw new InvalidOperationException("Could not start the local AI engine.");
+                throw new InvalidOperationException("Couldn't start the local AI engine.");
 
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
@@ -625,7 +625,7 @@ public sealed partial class LocalServerManager : IDisposable
         State = LocalServerState.Stopped;
         WasIdleStopped = isIdleStop;
         StatusMessage = isIdleStop
-            ? $"Idle-stopped ({config.LocalIdleUnloadMinutes}m) — wakes on next message"
+            ? $"Idle-stopped ({config.LocalIdleUnloadMinutes}m). Wakes on next message."
             : "Stopped";
     }
 

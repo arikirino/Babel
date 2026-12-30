@@ -118,7 +118,7 @@ public sealed class PartyFinderWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Only show listings in languages you translate from.");
+            ImGui.SetTooltip("Hide listings in your language");
 
         ImGui.SameLine(0, 8);
         var autoTr = config.PartyFinderAutoTranslate;
@@ -128,7 +128,7 @@ public sealed class PartyFinderWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Automatically translate foreign listings while this window is open.");
+            ImGui.SetTooltip("Auto-translate while window is open");
 
         ImGui.SameLine(0, 8);
         var glossaryOn = config.IncludeFfxivGlossary;
@@ -138,7 +138,7 @@ public sealed class PartyFinderWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Use FFXIV raid & PF glossaries when translating.");
+            ImGui.SetTooltip("Use FFXIV and custom glossaries");
 
         ImGui.SameLine(0, 8);
         using (ImRaii.Disabled(visible.Count == 0))
@@ -147,7 +147,7 @@ public sealed class PartyFinderWindow : Window
                 pfMonitor.TranslateAll(visible);
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Translate all visible listings that haven't been translated yet.");
+            ImGui.SetTooltip("Translate all untranslated listings");
 
         ImGui.SameLine(0, 8);
         ImGui.SetNextItemWidth(100);
@@ -169,7 +169,7 @@ public sealed class PartyFinderWindow : Window
             if (ImGui.SmallButton("Stop AI"))
                 localServer.Stop();
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Stop the local AI and free GPU memory.");
+                ImGui.SetTooltip("Frees GPU memory");
         }
     }
 
@@ -193,7 +193,7 @@ public sealed class PartyFinderWindow : Window
                 pfMonitor.TranslateEntry(entry, isAuto: false);
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(entry.IsTranslating ? "Translating..." : "Translate this Party Finder description.");
+            ImGui.SetTooltip(entry.IsTranslating ? "Translating..." : "Translate listing");
 
         ImGui.SameLine(0, 6);
         ImGui.TextColored(new Vector4(0.65f, 0.78f, 0.98f, 1f), $"[{entry.DutyName}]");
