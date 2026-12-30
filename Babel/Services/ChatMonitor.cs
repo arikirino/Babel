@@ -98,6 +98,8 @@ public sealed class ChatMonitor : IDisposable
         feedEntry.IsTranslating = true;
         feedEntry.Error = null;
 
+        var useGlossary = config.IncludeFfxivGlossary;
+
         var snippet = feedEntry.OriginalText.Length <= 28
             ? feedEntry.OriginalText
             : feedEntry.OriginalText[..28] + "...";
@@ -107,7 +109,7 @@ public sealed class ChatMonitor : IDisposable
         {
             try
             {
-                var result = await translator.TranslateAsync(feedEntry.OriginalText, label);
+                var result = await translator.TranslateAsync(feedEntry.OriginalText, label, overrideUseGlossary: useGlossary);
                 var isSameToken = string.Equals(result.Text.Trim(), "[SAME]", StringComparison.OrdinalIgnoreCase);
 
                 // In auto mode, skip echoing/storing if the text was already in the target language
@@ -126,6 +128,14 @@ public sealed class ChatMonitor : IDisposable
                 var finalText = isSameToken ? feedEntry.OriginalText : result.Text;
 
                 feedEntry.TranslatedText = finalText;
+                if (string.IsNullOrEmpty(result.Error) && !string.IsNullOrWhiteSpace(finalText))
+                {
+                    if (useGlossary)
+                        feedEntry.GlossaryTranslatedText = finalText;
+                    else
+                        feedEntry.PlainTranslatedText = finalText;
+                    feedEntry.LastTranslatedWithGlossary = useGlossary;
+                }
                 feedEntry.LatencyMs = result.LatencyMs;
                 feedEntry.FromCache = result.FromCache;
                 feedEntry.Error = result.Error;

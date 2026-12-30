@@ -58,14 +58,6 @@ public static class ModelPresets
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q6_K.gguf",
             "A bit smoother if you have 2 GB VRAM to spare."),
         new(
-            "hymt-q3",
-            "HY-MT 1.8B (Light)",
-            "~1.0 GB VRAM",
-            "~0.9 GB",
-            "HY-MT1.5-1.8B.Q3_K_S.gguf",
-            "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q3_K_S.gguf",
-            "Lightest on VRAM. Good for short chat lines."),
-        new(
             "hymt-q8",
             "HY-MT 1.8B (High)",
             "~2.3 GB VRAM",

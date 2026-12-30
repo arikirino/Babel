@@ -124,6 +124,8 @@ public sealed class LiveChatWindow : Window
                         if (hasFilter
                             && !entry.OriginalText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
                             && !entry.TranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                            && !entry.GlossaryTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                            && !entry.PlainTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
                             && !entry.SenderName.Contains(filterText, StringComparison.OrdinalIgnoreCase)
                             && !entry.ChannelTag.Contains(filterText, StringComparison.OrdinalIgnoreCase))
                         {
@@ -189,6 +191,16 @@ public sealed class LiveChatWindow : Window
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Show outgoing translate bar at the bottom.");
+
+        ImGui.SameLine(0, 8);
+        var glossaryOn = config.IncludeFfxivGlossary;
+        if (ImGui.Checkbox("Glossary", ref glossaryOn))
+        {
+            config.IncludeFfxivGlossary = glossaryOn;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Translates message with glossary support.");
 
         ImGui.SameLine(0, 8);
         ImGui.SetNextItemWidth(100);
@@ -356,15 +368,22 @@ public sealed class LiveChatWindow : Window
     {
         using var _ = ImRaii.PushId((int)(entry.Id & 0x7FFFFFFF));
 
-        var hasTranslation = !string.IsNullOrWhiteSpace(entry.TranslatedText) && string.IsNullOrEmpty(entry.Error);
+        var glossaryEnabled = config.IncludeFfxivGlossary;
+        var displayTranslation = entry.GetDisplayTranslation(glossaryEnabled);
+        var hasTranslation = !string.IsNullOrWhiteSpace(displayTranslation);
+        var showingGlossary = entry.IsShowingGlossaryTranslation(glossaryEnabled);
+        var hasSavedGlossary = entry.HasGlossaryTranslation;
         var replaceInline = config.WindowReplaceOriginal && hasTranslation;
 
         using (ImRaii.Disabled(entry.IsTranslating))
         {
             var btnLabel = entry.IsTranslating ? ".." : (hasTranslation ? "Re" : "T");
-            using var color = hasTranslation
-                ? ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.18f, 0.36f, 0.24f, 0.75f))
-                : ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.22f, 0.25f, 0.34f, 0.80f));
+            var btnColor = hasTranslation
+                ? (showingGlossary
+                    ? new Vector4(0.30f, 0.24f, 0.52f, 0.85f)
+                    : new Vector4(0.18f, 0.36f, 0.24f, 0.75f))
+                : new Vector4(0.22f, 0.25f, 0.34f, 0.80f);
+            using var color = ImRaii.PushColor(ImGuiCol.Button, btnColor);
 
             using var pad = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, 1));
             if (ImGui.Button($"{btnLabel}##tr", new Vector2(24, 0)))
@@ -372,9 +391,33 @@ public sealed class LiveChatWindow : Window
         }
 
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(entry.IsTranslating ? "Translating..." : "Translate this message");
+        {
+            var tip = entry.IsTranslating
+                ? "Translating..."
+                : !glossaryEnabled && hasSavedGlossary && !hasTranslation
+                    ? "Translate without glossary (has a saved glossary translation)"
+                    : glossaryEnabled
+                        ? "Translate this message (with glossary)"
+                        : "Translate this message (without glossary)";
+            ImGui.SetTooltip(tip);
+        }
 
         ImGui.SameLine(0, 6);
+
+        if (hasSavedGlossary)
+        {
+            var tagColor = showingGlossary
+                ? new Vector4(0.71f, 0.61f, 1.0f, 1.0f)
+                : new Vector4(0.71f, 0.61f, 1.0f, 0.58f);
+            ImGui.TextColored(tagColor, "[G]");
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(showingGlossary
+                    ? "Translated with glossary support."
+                    : "Has a saved glossary translation. Re-enable Glossary to restore it.");
+            }
+            ImGui.SameLine(0, 4);
+        }
 
         if (config.WindowShowTimestamps)
         {
@@ -394,7 +437,7 @@ public sealed class LiveChatWindow : Window
         ImGui.PushTextWrapPos(0f);
         if (replaceInline)
         {
-            ImGui.TextColored(new Vector4(0.65f, 0.90f, 0.74f, 1f), entry.TranslatedText);
+            ImGui.TextColored(new Vector4(0.65f, 0.90f, 0.74f, 1f), displayTranslation);
             if (config.WindowOriginalOnHoverOnly && ImGui.IsItemHovered())
                 ImGui.SetTooltip(entry.OriginalText);
         }
@@ -411,7 +454,7 @@ public sealed class LiveChatWindow : Window
             if (ImGui.MenuItem("Copy original"))
                 ImGui.SetClipboardText(entry.OriginalText);
             if (hasTranslation && ImGui.MenuItem("Copy translation"))
-                ImGui.SetClipboardText(entry.TranslatedText);
+                ImGui.SetClipboardText(displayTranslation);
             ImGui.EndPopup();
         }
 
@@ -436,7 +479,7 @@ public sealed class LiveChatWindow : Window
         {
             ImGui.Indent(28f);
             ImGui.PushTextWrapPos(0f);
-            ImGui.TextColored(new Vector4(0.65f, 0.90f, 0.74f, 1f), entry.TranslatedText);
+            ImGui.TextColored(new Vector4(0.65f, 0.90f, 0.74f, 1f), displayTranslation);
             ImGui.PopTextWrapPos();
             ImGui.Unindent(28f);
         }

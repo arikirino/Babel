@@ -13,10 +13,30 @@ public sealed class ChatFeedEntry
     public string OriginalText { get; init; } = string.Empty;
 
     public string TranslatedText { get; set; } = string.Empty;
+    public string GlossaryTranslatedText { get; set; } = string.Empty;
+    public string PlainTranslatedText { get; set; } = string.Empty;
+    public bool LastTranslatedWithGlossary { get; set; }
     public bool IsTranslating { get; set; }
     public long LatencyMs { get; set; }
     public bool FromCache { get; set; }
     public string? Error { get; set; }
+
+    public bool HasGlossaryTranslation => !string.IsNullOrWhiteSpace(GlossaryTranslatedText);
+    public bool HasPlainTranslation => !string.IsNullOrWhiteSpace(PlainTranslatedText);
+
+    public string GetDisplayTranslation(bool glossaryEnabled)
+    {
+        if (!string.IsNullOrEmpty(Error))
+            return string.Empty;
+
+        if (glossaryEnabled)
+            return HasGlossaryTranslation ? GlossaryTranslatedText : PlainTranslatedText;
+
+        return PlainTranslatedText;
+    }
+
+    public bool IsShowingGlossaryTranslation(bool glossaryEnabled)
+        => glossaryEnabled && HasGlossaryTranslation && string.IsNullOrEmpty(Error);
 
     public string FormatSender(bool includeWorld)
     {

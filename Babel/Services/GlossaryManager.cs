@@ -135,12 +135,18 @@ public sealed partial class GlossaryManager
             }
         }
 
-        // User entries first, then longest term/alias first so specific phrases beat substrings
+        // User entries first, then longest term/alias first so specific phrases beat substrings.
+        // Put color-homonym single-kanji jobs (白/黒/赤/青) after unambiguous single-char jobs so
+        // e.g. "白と占" sees 占 first and activates raid context for 白 too.
         fwd.Sort((a, b) =>
         {
             var userCmp = b.Item3.CompareTo(a.Item3);
             if (userCmp != 0) return userCmp;
-            return b.Item4.Term.Length.CompareTo(a.Item4.Term.Length);
+            var lenCmp = b.Item4.Term.Length.CompareTo(a.Item4.Term.Length);
+            if (lenCmp != 0) return lenCmp;
+            var aColor = a.Item4.Term.Length == 1 && JpColorKanjiJobs.Contains(a.Item4.Term[0]);
+            var bColor = b.Item4.Term.Length == 1 && JpColorKanjiJobs.Contains(b.Item4.Term[0]);
+            return aColor.CompareTo(bColor);
         });
         rev.Sort((a, b) =>
         {
@@ -172,9 +178,46 @@ public sealed partial class GlossaryManager
     public bool IsGlossaryEnabled(string glossaryId)
         => !config.DisabledGlossaryIds.Contains(glossaryId);
 
-    public IReadOnlyList<(string Source, string Target)> FindMatches(string sourceText, string targetLanguage)
+    private static readonly HashSet<char> JpSingleKanjiJobs =
+    [
+        '暗', '戦', '白', '学', '占', '賢', '竜', '侍', '忍', '黒', '召', '赤', '詩', '機', '踊', '青',
+    ];
+
+    private static readonly HashSet<char> JpSingleKatakanaJobs =
+    [
+        'ナ', 'ガ', 'リ', 'ヴ', 'モ', 'ピ',
+    ];
+
+    private static readonly HashSet<char> JpColorKanjiJobs =
+    [
+        '白', '黒', '赤', '青',
+    ];
+
+    private static readonly HashSet<char> JpLeftParticles =
+    [
+        'は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'や', 'へ', 'か',
+    ];
+
+    private static readonly HashSet<char> JpRightParticles =
+    [
+        'は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'や', 'へ', 'か', 'ね', 'よ',
+    ];
+
+    private static readonly string[] JpJobRightSuffixes =
+    [
+        "さん", "ちゃん", "くん", "様", "氏", "側", "組", "枠", "待ち", "募", "求",
+        "お願い", "頼む", "よろ", "ありがとう", "あり", "です", "だ",
+    ];
+
+    private static readonly string[] JpRolePrefixes =
+    [
+        "MT", "ST", "H1", "H2", "D1", "D2", "D3", "D4", "T1", "T2", "PH", "BH",
+    ];
+
+    public IReadOnlyList<(string Source, string Target)> FindMatches(string sourceText, string targetLanguage, bool? useGlossaryOverride = null)
     {
-        if (!config.IncludeFfxivGlossary || string.IsNullOrWhiteSpace(sourceText))
+        var useGlossary = useGlossaryOverride ?? config.IncludeFfxivGlossary;
+        if (!useGlossary || string.IsNullOrWhiteSpace(sourceText))
             return [];
 
         var targetCode = TranslationOptions.NormalizeTargetCode(targetLanguage);
@@ -221,9 +264,16 @@ public sealed partial class GlossaryManager
                 if (seenSources.Contains(term))
                     continue;
 
+                var isJpShort = language.Equals("ja", StringComparison.OrdinalIgnoreCase)
+                    && matchMode == "standalone"
+                    && term.Length == 1
+                    && entry.Category is "job" or "mechanic" or "pf";
+
                 var span = IsLatinOnly(term)
                     ? FindUnconsumedWordBoundary(lower, term.ToLowerInvariant(), consumed)
-                    : FindUnconsumedTerm(sourceText, term, matchMode, consumed);
+                    : isJpShort
+                        ? FindUnconsumedJpShortTerm(sourceText, term[0], entry.Category == "job", hasRaidContext, consumed)
+                        : FindUnconsumedTerm(sourceText, term, matchMode, consumed);
 
                 if (!span.HasValue)
                     continue;
@@ -233,10 +283,13 @@ public sealed partial class GlossaryManager
 
                 MarkConsumed(consumed, span.Value.Start, span.Value.Length);
                 var cleanedTarget = CleanGlossaryTarget(entry.Meaning);
+                var matchedSource = IsLatinOnly(term)
+                    ? sourceText.Substring(span.Value.Start, span.Value.Length)
+                    : term;
                 seenSources.Add(term);
                 if (!string.IsNullOrEmpty(cleanedTarget) && seenTargets.Add(cleanedTarget))
                 {
-                    rawMatches.Add((span.Value.Start, term, cleanedTarget));
+                    rawMatches.Add((span.Value.Start, matchedSource, cleanedTarget));
                     if (!raidOnly && entry.Category is "mechanic" or "pf" or "strat" or "role" or "job")
                         hasRaidContext = true;
                 }
@@ -289,10 +342,13 @@ public sealed partial class GlossaryManager
                         mappedTerm = ChineseScriptConverter.ToSimplified(mappedTerm);
                 }
 
+                var matchedAlias = IsLatinOnly(alias)
+                    ? sourceText.Substring(span.Value.Start, span.Value.Length)
+                    : alias;
                 seenSources.Add(alias);
                 if (!string.IsNullOrEmpty(mappedTerm) && seenTargets.Add(mappedTerm))
                 {
-                    rawMatches.Add((span.Value.Start, alias, mappedTerm));
+                    rawMatches.Add((span.Value.Start, matchedAlias, mappedTerm));
                     if (!raidOnly)
                         hasRaidContext = true;
                 }
@@ -825,6 +881,118 @@ public sealed partial class GlossaryManager
                 return false;
         }
         return true;
+    }
+
+    private static (int Start, int Length)? FindUnconsumedJpShortTerm(
+        string text,
+        char ch,
+        bool isJob,
+        bool hasRaidContext,
+        bool[] consumed)
+    {
+        var start = 0;
+        while (start < text.Length)
+        {
+            var idx = text.IndexOf(ch, start);
+            if (idx < 0)
+                return null;
+
+            if (!AnyConsumed(consumed, idx, 1) && MatchesJpShortBoundary(text, idx, ch, isJob, hasRaidContext))
+                return (idx, 1);
+
+            start = idx + 1;
+        }
+
+        return null;
+    }
+
+    private static bool MatchesJpShortBoundary(string text, int idx, char ch, bool isJob, bool hasRaidContext)
+    {
+        var isKatakanaJob = isJob && JpSingleKatakanaJobs.Contains(ch);
+        var isColorJob = isJob && JpColorKanjiJobs.Contains(ch);
+        var isDifficultyPrefix = ch is '絶' or '極' or '幻';
+
+        var leftBoundary = idx == 0 || IsBoundaryChar(text[idx - 1]);
+        var rightIdx = idx + 1;
+        var rightBoundary = rightIdx >= text.Length || IsBoundaryChar(text[rightIdx]);
+
+        // Pure standalone (whitespace/punctuation/start/end on both sides) always matches
+        if (leftBoundary && rightBoundary)
+            return true;
+
+        var leftChar = idx > 0 ? text[idx - 1] : '\0';
+        var rightChar = rightIdx < text.Length ? text[rightIdx] : '\0';
+
+        // Single-katakana jobs must never match inside a longer katakana word (e.g. ナイス, ガチ, リビング, モグコレ, ピクニック)
+        if (isKatakanaJob)
+        {
+            if ((!leftBoundary && IsKatakanaLetter(leftChar)) || (!rightBoundary && IsKatakanaLetter(rightChar)))
+                return false;
+        }
+
+        var leftRolePrefix = isJob && HasJpRolePrefix(text, idx);
+        var leftParticle = !leftBoundary && JpLeftParticles.Contains(leftChar);
+        var leftJobAdj = isJob && !leftBoundary && IsAdjacentJobChar(leftChar, ch, hasRaidContext);
+
+        var rightParticle = !rightBoundary && JpRightParticles.Contains(rightChar);
+        var rightSuffix = !rightBoundary && HasJpRightSuffix(text, rightIdx);
+        var rightJobAdj = isJob && !rightBoundary && IsAdjacentJobChar(ch, rightChar, hasRaidContext);
+        var rightDifficultyName = isDifficultyPrefix && !rightBoundary && IsKatakanaLetter(rightChar);
+
+        var leftOk = leftBoundary || leftParticle || leftRolePrefix || leftJobAdj;
+        var rightOk = rightBoundary || rightParticle || rightSuffix || rightJobAdj || rightDifficultyName;
+
+        if (!leftOk || !rightOk)
+            return false;
+
+        // Guard color-homonym jobs (白/黒/赤/青) in casual non-raid chat (e.g. "白が好き", "赤と黒"):
+        // require raid context, an explicit role/job pairing, or a person/slot suffix (e.g. "白さん", "黒枠").
+        if (isColorJob && !hasRaidContext && !leftRolePrefix && !leftJobAdj && !rightJobAdj && !rightSuffix)
+            return false;
+
+        return true;
+    }
+
+    private static bool IsAdjacentJobChar(char left, char right, bool hasRaidContext)
+    {
+        var leftIsJob = JpSingleKanjiJobs.Contains(left) || JpSingleKatakanaJobs.Contains(left);
+        var rightIsJob = JpSingleKanjiJobs.Contains(right) || JpSingleKatakanaJobs.Contains(right);
+        if (!leftIsJob || !rightIsJob)
+            return false;
+
+        // Avoid matching ordinary color pairs like 白黒 / 赤青 / 青白 / 赤黒 outside raid context
+        if (!hasRaidContext && JpColorKanjiJobs.Contains(left) && JpColorKanjiJobs.Contains(right))
+            return false;
+
+        return true;
+    }
+
+    private static bool HasJpRolePrefix(string text, int idx)
+    {
+        foreach (var prefix in JpRolePrefixes)
+        {
+            if (idx < prefix.Length)
+                continue;
+
+            var start = idx - prefix.Length;
+            if (!text.AsSpan(start, prefix.Length).Equals(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (start == 0 || !char.IsLetterOrDigit(text[start - 1]))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasJpRightSuffix(string text, int rightIdx)
+    {
+        var slice = text.AsSpan(rightIdx);
+        foreach (var suffix in JpJobRightSuffixes)
+        {
+            if (slice.StartsWith(suffix, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private static (int Start, int Length)? FindUnconsumedTerm(string text, string term, string matchMode, bool[] consumed)

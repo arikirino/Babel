@@ -111,6 +111,7 @@ public sealed partial class TranslationService : IDisposable
         string? jobLabel = null,
         string? overrideTargetLanguage = null,
         bool allowSameToken = true,
+        bool? overrideUseGlossary = null,
         CancellationToken ct = default)
     {
         var trimmed = sourceText.Trim();
@@ -121,7 +122,8 @@ public sealed partial class TranslationService : IDisposable
             ? (string.IsNullOrWhiteSpace(config.TargetLanguage) ? "English" : config.TargetLanguage.Trim())
             : overrideTargetLanguage.Trim();
 
-        var cacheKey = $"{target}|{(int)config.Tone}|{glossary.Revision}|{allowSameToken}|{trimmed}";
+        var useGlossary = overrideUseGlossary ?? config.IncludeFfxivGlossary;
+        var cacheKey = $"{target}|{(int)config.Tone}|{useGlossary}|{glossary.Revision}|{allowSameToken}|{trimmed}";
         if (config.EnablePhraseCache && cache.TryGetValue(cacheKey, out var cached))
             return new TranslationResult(cached, 0, true);
 
@@ -164,8 +166,8 @@ public sealed partial class TranslationService : IDisposable
 
             var endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
             var targetCode = TranslationOptions.NormalizeTargetCode(target);
-            var glossaryPairs = string.IsNullOrWhiteSpace(config.CustomPrompt) && config.IncludeFfxivGlossary
-                ? glossary.FindMatches(trimmed, target)
+            var glossaryPairs = string.IsNullOrWhiteSpace(config.CustomPrompt) && useGlossary
+                ? glossary.FindMatches(trimmed, target, useGlossary)
                 : [];
             var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken);
 
