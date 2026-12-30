@@ -78,6 +78,7 @@ public sealed class ConfigWindow : Window
     private readonly ChatSender chatSender;
     private readonly LogWindow logWindow;
     private readonly LiveChatWindow liveChatWindow;
+    private readonly PartyFinderWindow pfWindow;
     private readonly Action openOnboarding;
 
     private NavPage activePage = NavPage.Translate;
@@ -108,6 +109,9 @@ public sealed class ConfigWindow : Window
     private string newListName = string.Empty;
     private int newListLangIdx;
     private string confirmDeleteListId = string.Empty;
+    private string quickAddSourceText = string.Empty;
+    private Action? quickAddOnSaved;
+    private string[] quickAddTokens = [];
 
     private static readonly (string Code, string Label)[] GlossaryLanguageOptions =
     [
@@ -136,6 +140,7 @@ public sealed class ConfigWindow : Window
         ChatSender chatSender,
         LogWindow logWindow,
         LiveChatWindow liveChatWindow,
+        PartyFinderWindow pfWindow,
         Action openOnboarding)
         : base($"Babel v{typeof(Plugin).Assembly.GetName().Version?.ToString(3) ?? "0.4.0"}###BabelConfigWindow")
     {
@@ -147,6 +152,7 @@ public sealed class ConfigWindow : Window
         this.chatSender = chatSender;
         this.logWindow = logWindow;
         this.liveChatWindow = liveChatWindow;
+        this.pfWindow = pfWindow;
         this.openOnboarding = openOnboarding;
 
         SizeConstraints = new WindowSizeConstraints
@@ -163,6 +169,42 @@ public sealed class ConfigWindow : Window
         IsOpen = true;
         activePage = NavPage.Translate;
         focusComposeInput = true;
+    }
+
+    public void OpenGlossaryQuickAdd(string sourceText, Action? onSaved = null)
+    {
+        IsOpen = true;
+        activePage = NavPage.Glossaries;
+        editingEntryIndex = null;
+        quickAddSourceText = sourceText.Trim();
+        quickAddOnSaved = onSaved;
+        quickAddTokens = ExtractQuickAddTokens(quickAddSourceText);
+        wordInput = quickAddSourceText.Length <= 16 ? quickAddSourceText : string.Empty;
+        meaningInput = string.Empty;
+        aliasesInput = string.Empty;
+        exactWordOnly = false;
+    }
+
+    private static string[] ExtractQuickAddTokens(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return [];
+
+        var parts = text.Split(
+            [' ', '\t', '\r', '\n', '　', '、', '。', '！', '？', '!', '?', ',', '.', '/', '／', '（', '）', '(', ')', '「', '」', '【', '】', ':', '：'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in parts)
+        {
+            if (part.Length == 0 || part.Length > 24 || !seen.Add(part))
+                continue;
+            result.Add(part);
+            if (result.Count >= 10)
+                break;
+        }
+        return [.. result];
     }
 
     public override void Draw()
@@ -261,10 +303,12 @@ public sealed class ConfigWindow : Window
             }
         }
 
-        var guideW = Scale(88f);
-        var btnW = Scale(74f);
-        const float gap = 6f;
-        var totalW = guideW + btnW * 2 + gap * 2;
+        var guideW = Scale(84f);
+        var chatW = Scale(72f);
+        var pfW = Scale(40f);
+        var logW = Scale(44f);
+        const float gap = 5f;
+        var totalW = guideW + chatW + pfW + logW + gap * 3;
         if (ImGui.GetContentRegionAvail().X > totalW + 10f)
             ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - totalW);
 
@@ -272,11 +316,15 @@ public sealed class ConfigWindow : Window
             openOnboarding();
         Tooltip("Walk through languages, translator setup, and quick test.");
         ImGui.SameLine(0, gap);
-        if (ImGui.Button("Live Chat", new Vector2(btnW, 0)))
+        if (ImGui.Button("Live Chat", new Vector2(chatW, 0)))
             liveChatWindow.Toggle();
         Tooltip("Open the Live Chat popout window (/babel chat).");
         ImGui.SameLine(0, gap);
-        if (ImGui.Button("Log", new Vector2(btnW, 0)))
+        if (ImGui.Button("PF", new Vector2(pfW, 0)))
+            pfWindow.Toggle();
+        Tooltip("Open the Party Finder translator (/babel pf).");
+        ImGui.SameLine(0, gap);
+        if (ImGui.Button("Log", new Vector2(logW, 0)))
             logWindow.Toggle();
         Tooltip("Open the translated-only Log window (/babel log).");
     }
@@ -615,6 +663,34 @@ public sealed class ConfigWindow : Window
                     DrawToneCombo("##GlobalTone");
                     if (translator.IsActiveModelHyMt())
                         ImGui.TextDisabled("HY-MT uses a built-in natural style. Pick Qwen 3B or Cloud API in Model for full tone control.");
+
+                    FormRow("Chat context", "Shares the last few lines from the same channel so short replies make more sense.");
+                    var ctxOn = config.EnableContextWindow;
+                    if (ImGui.Checkbox("Use recent messages as context", ref ctxOn))
+                    {
+                        config.EnableContextWindow = ctxOn;
+                        config.Save();
+                    }
+                    if (ctxOn)
+                    {
+                        ImGui.SameLine(0, 10);
+                        ImGui.SetNextItemWidth(Scale(90f));
+                        var count = Math.Clamp(config.ContextWindowMessages, 1, 5);
+                        using var ctxCombo = ImRaii.Combo("##CtxCount", $"{count} lines");
+                        if (ctxCombo.Success)
+                        {
+                            for (var n = 1; n <= 5; n++)
+                            {
+                                if (ImGui.Selectable($"{n} {(n == 1 ? "line" : "lines")}", n == count))
+                                {
+                                    config.ContextWindowMessages = n;
+                                    config.Save();
+                                }
+                            }
+                        }
+                    }
+                    if (translator.IsActiveModelHyMt())
+                        ImGui.TextDisabled("Used by Qwen and Cloud API models (HY-MT translates one line at a time).");
                 }
             }
             ImGui.Unindent(8f);
@@ -880,6 +956,41 @@ public sealed class ConfigWindow : Window
 
     private void DrawGlossaryWordForm(List<LoadedGlossary> editableLists)
     {
+        if (!string.IsNullOrEmpty(quickAddSourceText))
+        {
+            using var qBg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.14f, 0.11f, 0.22f, 0.85f));
+            var bannerH = Scale(quickAddTokens.Length > 0 ? 64f : 38f);
+            using (var qBox = ImRaii.Child("##QuickAddBanner", new Vector2(-1, bannerH), true))
+            {
+                if (qBox.Success)
+                {
+                    ImGui.TextColored(Blue, "From message:");
+                    ImGui.SameLine(0, 6);
+                    var preview = quickAddSourceText.Length > 72 ? quickAddSourceText[..72] + "..." : quickAddSourceText;
+                    ImGui.TextUnformatted(preview);
+                    ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() + 8f, ImGui.GetWindowContentRegionMax().X - Scale(58f)));
+                    if (ImGui.SmallButton("Dismiss"))
+                    {
+                        quickAddSourceText = string.Empty;
+                        quickAddOnSaved = null;
+                        quickAddTokens = [];
+                    }
+
+                    if (quickAddTokens.Length > 0)
+                    {
+                        ImGui.TextDisabled("Pick:");
+                        for (var i = 0; i < quickAddTokens.Length; i++)
+                        {
+                            ImGui.SameLine(0, 5);
+                            if (ImGui.SmallButton($"{quickAddTokens[i]}##qtok_{i}"))
+                                wordInput = quickAddTokens[i];
+                        }
+                    }
+                }
+            }
+            ImGui.Spacing();
+        }
+
         var isEditing = editingEntryIndex.HasValue;
         var cardHeight = Scale(isEditing ? 120f : 116f);
 
@@ -999,6 +1110,11 @@ public sealed class ConfigWindow : Window
             selectedGlossaryId = targetId;
             translator.ClearCache();
             ClearWordForm();
+            var retranslate = quickAddOnSaved;
+            quickAddSourceText = string.Empty;
+            quickAddOnSaved = null;
+            quickAddTokens = [];
+            retranslate?.Invoke();
         }
     }
 
@@ -1307,6 +1423,15 @@ public sealed class ConfigWindow : Window
             config.Save();
         }
         Tooltip("Skip messages you send. You can still click T in Live Chat to translate any line.");
+
+        ImGui.SameLine(0, 16);
+        var batchMacros = config.BatchRaidMacros;
+        if (ImGui.Checkbox("Combine raid macro bursts", ref batchMacros))
+        {
+            config.BatchRaidMacros = batchMacros;
+            config.Save();
+        }
+        Tooltip("Combines rapid multi-line raid macros into one translation and skips divider/marker rows.");
 
         ImGui.Spacing();
         ImGui.AlignTextToFramePadding();
@@ -1733,6 +1858,28 @@ public sealed class ConfigWindow : Window
                         config.AutoStartLocalServer = autoStart;
                         config.Save();
                     }
+
+                    ImGui.SameLine(0, 12);
+                    ImGui.SetNextItemWidth(Scale(116f));
+                    var idleMin = config.LocalIdleUnloadMinutes;
+                    var idleLabel = idleMin <= 0 ? "Idle stop: Off" : $"Idle stop: {idleMin}m";
+                    using (var idleCombo = ImRaii.Combo("##LocalIdleUnload", idleLabel))
+                    {
+                        if (idleCombo.Success)
+                        {
+                            int[] options = [0, 5, 10, 15, 30, 60];
+                            foreach (var mins in options)
+                            {
+                                var optLabel = mins == 0 ? "Off (stay loaded)" : $"After {mins} min";
+                                if (ImGui.Selectable(optLabel, mins == idleMin))
+                                {
+                                    config.LocalIdleUnloadMinutes = mins;
+                                    config.Save();
+                                }
+                            }
+                        }
+                    }
+                    Tooltip("Automatically stops the local AI after no translations to free GPU memory. Wakes back up on the next message.");
                 }
             }
         }

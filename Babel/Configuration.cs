@@ -31,6 +31,7 @@ public sealed class Configuration : IPluginConfiguration
     public int GpuLayers { get; set; } = 99;
     public int ContextSize { get; set; } = 1024;
     public bool AutoStartLocalServer { get; set; } = true;
+    public int LocalIdleUnloadMinutes { get; set; } = 0;
 
     // External local server (Ollama / LM Studio)
     public string ExternalBaseUrl { get; set; } = "http://127.0.0.1:11434/v1";
@@ -52,9 +53,16 @@ public sealed class Configuration : IPluginConfiguration
     public bool IncludeFfxivGlossary { get; set; } = true;
     public HashSet<string> DisabledGlossaryIds { get; set; } = [];
     public bool IgnoreOwnMessages { get; set; } = true;
+    public bool BatchRaidMacros { get; set; } = true;
+    public bool EnableContextWindow { get; set; } = true;
+    public int ContextWindowMessages { get; set; } = 3;
     public string CustomPrompt { get; set; } = string.Empty;
     public bool EnablePhraseCache { get; set; } = true;
     public int MaxConcurrentRequests { get; set; } = 2;
+
+    // Party Finder translator
+    public bool PartyFinderForeignOnly { get; set; } = true;
+    public bool PartyFinderAutoTranslate { get; set; } = false;
 
     // Outgoing type-to-translate
     public string ComposeTargetLanguage { get; set; } = "Japanese";

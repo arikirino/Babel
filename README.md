@@ -8,7 +8,7 @@ I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messa
 - **Languages and tone:** Pick which languages to auto-translate and choose a tone. Defaults to **Casual (in-game)** so translations read like normal party chat instead of textbook speech, with Friendly, Polite/Keigo, Raid shorthand, and Direct options.
 - **JP and CN FFXIV glossaries:** Includes built-in JP and CN raid, PF, job, and slang glossaries, and loads any `.json` glossary you put in your config folder.
 - **Player chat only:** Choose which channels to watch (Say, Yell, Shout, Tells, Party, Alliance, FC, NN, PvP, LS 1-8, CWLS 1-8). System and battle logs are ignored.
-- **`/echo` or popout windows:** Print translations to `/echo`, use the Live Chat or Log windows, or turn on **Replace** to swap messages inline.
+- **`/echo` or popout windows:** Print translations to `/echo`, use the Live Chat, Party Finder (`/babel pf`), or Log windows, or turn on **Replace** to swap messages inline.
 
 ## Install in Dalamud
 1. In-game, run `/xlsettings` and open the **Experimental** tab.
@@ -25,6 +25,7 @@ I'm sick of going back and forth Gemini, ChatGPT or Claude to translate my messa
 | `/babel` | Open Babel |
 | `/babel send` | Open the reply translator |
 | `/babel chat` | Toggle the Live Chat window |
+| `/babel pf` | Toggle the Party Finder translator |
 | `/babel log` | Toggle the Log window |
 | `/babel guide` | Replay the first-time setup guide |
 | `/babel on` / `/babel off` / `/babel toggle` | Turn auto-translate on, off, or toggle it |

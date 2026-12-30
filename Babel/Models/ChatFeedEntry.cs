@@ -1,3 +1,4 @@
+using Babel.Services;
 using Dalamud.Game.Text;
 
 namespace Babel.Models;
@@ -11,6 +12,9 @@ public sealed class ChatFeedEntry
     public string SenderName { get; init; } = string.Empty;
     public string SenderWorld { get; init; } = string.Empty;
     public string OriginalText { get; init; } = string.Empty;
+    public IReadOnlyList<ContextMessage>? ContextSnapshot { get; init; }
+    public bool IsMacroBatch { get; set; }
+    public int MacroLineCount { get; set; }
 
     public string TranslatedText { get; set; } = string.Empty;
     public string GlossaryTranslatedText { get; set; } = string.Empty;

@@ -12,6 +12,8 @@ namespace Babel.Services;
 
 public sealed record TranslationResult(string Text, long LatencyMs, bool FromCache, string? Error = null);
 
+public sealed record ContextMessage(string Sender, string Text);
+
 public sealed record OutgoingHistoryItem(
     DateTime Timestamp,
     string SourceText,
@@ -112,6 +114,8 @@ public sealed partial class TranslationService : IDisposable
         string? overrideTargetLanguage = null,
         bool allowSameToken = true,
         bool? overrideUseGlossary = null,
+        IReadOnlyList<ContextMessage>? contextMessages = null,
+        bool preserveNewlines = false,
         CancellationToken ct = default)
     {
         var trimmed = sourceText.Trim();
@@ -122,8 +126,18 @@ public sealed partial class TranslationService : IDisposable
             ? (string.IsNullOrWhiteSpace(config.TargetLanguage) ? "English" : config.TargetLanguage.Trim())
             : overrideTargetLanguage.Trim();
 
+        var (baseUrl, model, apiKey, isHyMt) = ResolveEndpoint();
+
         var useGlossary = overrideUseGlossary ?? config.IncludeFfxivGlossary;
-        var cacheKey = $"{target}|{(int)config.Tone}|{useGlossary}|{glossary.Revision}|{allowSameToken}|{trimmed}";
+        var effectiveContext = !isHyMt
+            && config.EnableContextWindow
+            && string.IsNullOrWhiteSpace(config.CustomPrompt)
+            && contextMessages is { Count: > 0 }
+                ? SanitizeContext(contextMessages, config.ContextWindowMessages)
+                : [];
+
+        var contextKey = effectiveContext.Count > 0 ? ComputeContextKey(effectiveContext) : string.Empty;
+        var cacheKey = $"{target}|{(int)config.Tone}|{useGlossary}|{glossary.Revision}|{allowSameToken}|{preserveNewlines}|{contextKey}|{trimmed}";
         if (config.EnablePhraseCache && cache.TryGetValue(cacheKey, out var cached))
             return new TranslationResult(cached, 0, true);
 
@@ -139,25 +153,28 @@ public sealed partial class TranslationService : IDisposable
         var sw = Stopwatch.StartNew();
         try
         {
-            var (baseUrl, model, apiKey, isHyMt) = ResolveEndpoint();
             if (string.IsNullOrWhiteSpace(baseUrl))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Endpoint URL is not configured.");
 
-            if (config.BackendMode == BackendMode.ManagedLocal && localServer.State != LocalServerState.Running)
+            if (config.BackendMode == BackendMode.ManagedLocal)
             {
-                if (config.AutoStartLocalServer && localServer.HasRuntime && localServer.HasActiveModel())
+                localServer.TouchActivity();
+                if (localServer.State != LocalServerState.Running)
                 {
-                    var started = await localServer.StartAsync();
-                    if (!started)
-                        return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, localServer.StatusMessage);
-                }
-                else if (!localServer.HasRuntime || !localServer.HasActiveModel())
-                {
-                    return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI needs setup first (open Settings > Model).");
-                }
-                else
-                {
-                    return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI is stopped.");
+                    if ((config.AutoStartLocalServer || localServer.WasIdleStopped) && localServer.HasRuntime && localServer.HasActiveModel())
+                    {
+                        var started = await localServer.StartAsync();
+                        if (!started)
+                            return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, localServer.StatusMessage);
+                    }
+                    else if (!localServer.HasRuntime || !localServer.HasActiveModel())
+                    {
+                        return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI needs setup first (open Settings > Model).");
+                    }
+                    else
+                    {
+                        return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Local AI is stopped.");
+                    }
                 }
             }
 
@@ -169,16 +186,34 @@ public sealed partial class TranslationService : IDisposable
             var glossaryPairs = string.IsNullOrWhiteSpace(config.CustomPrompt) && useGlossary
                 ? glossary.FindMatches(trimmed, target, useGlossary)
                 : [];
-            var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken);
+            var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, effectiveContext, preserveNewlines);
+            var maxTokens = preserveNewlines ? 512 : 256;
 
-            var (translated, httpErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, messages, ct);
+            var (translated, httpErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, messages, maxTokens, preserveNewlines, ct);
             if (!string.IsNullOrEmpty(httpErr))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, httpErr);
 
             if (string.IsNullOrWhiteSpace(translated))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, "Model returned empty text.");
 
-            translated = PostProcess(trimmed, translated, targetCode);
+            translated = PostProcess(trimmed, translated, targetCode, preserveNewlines);
+
+            // Stability guard: if context caused the model to leak/translate earlier lines,
+            // retry cleanly with zero context so translations never drift or bloat.
+            if (effectiveContext.Count > 0
+                && !string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase)
+                && LooksLikeContextLeak(trimmed, translated, effectiveContext))
+            {
+                log.Debug($"Context leak detected for '{Truncate(trimmed, 30)}', retrying without context.");
+                var bareMessages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines);
+                var (bareOut, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, ct);
+                if (string.IsNullOrEmpty(bareErr) && !string.IsNullOrWhiteSpace(bareOut))
+                {
+                    translated = PostProcess(trimmed, bareOut, targetCode, preserveNewlines);
+                    messages = bareMessages;
+                    effectiveContext = [];
+                }
+            }
 
             // Self-healing retry if a small local model slipped into the wrong script
             // (e.g. HY-MT outputting Chinese on a JP->EN line, or Qwen leaving source CJK in English)
@@ -186,14 +221,17 @@ public sealed partial class TranslationService : IDisposable
                 && !string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase)
                 && HasWrongScript(translated, targetCode))
             {
+                var baseMessagesForRetry = effectiveContext.Count > 0
+                    ? BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines)
+                    : messages;
                 var retryMessages = isHyMt
                     ? BuildHyMtEnglishFallbackMessages(trimmed, target, glossaryPairs)
-                    : BuildRetryMessages(messages, target);
+                    : BuildRetryMessages(baseMessagesForRetry, target);
 
-                var (retried, retryErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, retryMessages, ct);
+                var (retried, retryErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, retryMessages, maxTokens, preserveNewlines, ct);
                 if (string.IsNullOrEmpty(retryErr) && !string.IsNullOrWhiteSpace(retried))
                 {
-                    var cleanedRetry = PostProcess(trimmed, retried, targetCode);
+                    var cleanedRetry = PostProcess(trimmed, retried, targetCode, preserveNewlines);
                     if (!HasWrongScript(cleanedRetry, targetCode))
                     {
                         translated = cleanedRetry;
@@ -202,9 +240,9 @@ public sealed partial class TranslationService : IDisposable
                     {
                         // Final clean retry without glossary hints if hints pulled the model off-script
                         var bareMessages = BuildHyMtEnglishFallbackMessages(trimmed, target, []);
-                        var (bare, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, ct);
+                        var (bare, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, ct);
                         if (string.IsNullOrEmpty(bareErr) && !string.IsNullOrWhiteSpace(bare))
-                            translated = PostProcess(trimmed, bare, targetCode);
+                            translated = PostProcess(trimmed, bare, targetCode, preserveNewlines);
                     }
                 }
             }
@@ -240,6 +278,8 @@ public sealed partial class TranslationService : IDisposable
         finally
         {
             sw.Stop();
+            if (config.BackendMode == BackendMode.ManagedLocal)
+                localServer.TouchActivity();
             gate.Release();
             lock (jobsLock)
                 activeJobs.RemoveAll(j => j.Id == jobId);
@@ -277,6 +317,8 @@ public sealed partial class TranslationService : IDisposable
         string apiKey,
         bool isHyMt,
         ChatMessage[] messages,
+        int maxTokens,
+        bool preserveNewlines,
         CancellationToken ct)
     {
         object payload = isHyMt
@@ -288,7 +330,7 @@ public sealed partial class TranslationService : IDisposable
                 top_p = 0.6,
                 top_k = 20,
                 repeat_penalty = 1.05,
-                max_tokens = 256,
+                max_tokens = maxTokens,
                 stream = false,
             }
             : new
@@ -298,7 +340,7 @@ public sealed partial class TranslationService : IDisposable
                 temperature = config.Tone == TranslationTone.Literal ? 0.1 : 0.15,
                 top_p = 0.8,
                 repeat_penalty = 1.05,
-                max_tokens = 256,
+                max_tokens = maxTokens,
                 stream = false,
             };
 
@@ -331,7 +373,7 @@ public sealed partial class TranslationService : IDisposable
             return (string.Empty, friendly);
         }
 
-        return (ExtractContent(body), null);
+        return (ExtractContent(body, preserveNewlines), null);
     }
 
     private ChatMessage[] BuildMessages(
@@ -340,7 +382,9 @@ public sealed partial class TranslationService : IDisposable
         string targetCode,
         IReadOnlyList<(string Source, string Target)> glossaryPairs,
         bool isHyMt,
-        bool allowSameToken)
+        bool allowSameToken,
+        IReadOnlyList<ContextMessage> contextMessages,
+        bool preserveNewlines)
     {
         var toneLabel = TranslationOptions.GetTone(config.Tone).Label;
 
@@ -368,6 +412,8 @@ public sealed partial class TranslationService : IDisposable
         var sb = new StringBuilder();
         sb.Append($"You are an expert chat translator for Final Fantasy XIV players. {sameRule}.\n");
         sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Every non-jargon word must be in {target} (never leave source-language words mixed in; keep only standard FFXIV tags like MT/ST/H1/H2/D1-D4/AOE/BOSS/CD). Translate everyday conversation naturally and only use FFXIV terms when the message is actually about the game. Stay faithful to the original meaning without adding extra details.\n");
+        if (preserveNewlines)
+            sb.Append("Preserve the line breaks in your translation.\n");
         sb.Append(styleHint);
 
         if (glossaryPairs.Count > 0)
@@ -375,6 +421,13 @@ public sealed partial class TranslationService : IDisposable
             sb.Append("\nFFXIV glossary (use naturally): ");
             sb.Append(string.Join("; ", glossaryPairs.Select(p => $"{p.Source} = {p.Target}")));
             sb.Append('.');
+        }
+
+        if (contextMessages.Count > 0)
+        {
+            sb.Append("\n\nRecent chat in this channel (background context ONLY — do NOT translate, repeat, or include speaker names from these lines; translate ONLY the user message below):");
+            foreach (var ctx in contextMessages)
+                sb.Append($"\n- {ctx.Sender}: {ctx.Text}");
         }
 
         return
@@ -521,14 +574,115 @@ public sealed partial class TranslationService : IDisposable
         };
     }
 
-    private static string PostProcess(string source, string translated, string targetCode)
+    internal static IReadOnlyList<ContextMessage> SanitizeContext(IReadOnlyList<ContextMessage> raw, int maxCount)
+    {
+        var limit = Math.Clamp(maxCount, 1, 5);
+        var result = new List<ContextMessage>(Math.Min(raw.Count, limit));
+        var start = Math.Max(0, raw.Count - limit);
+        for (var i = start; i < raw.Count; i++)
+        {
+            var sender = (raw[i].Sender ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            var text = (raw[i].Text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+            if (string.IsNullOrWhiteSpace(sender))
+                sender = "Player";
+            if (sender.Length > 32)
+                sender = sender[..32];
+            if (text.Length > 120)
+                text = text[..120] + "...";
+            result.Add(new ContextMessage(sender, text));
+        }
+        return result;
+    }
+
+    internal static string ComputeContextKey(IReadOnlyList<ContextMessage> context)
+    {
+        unchecked
+        {
+            uint hash = 2166136261;
+            foreach (var c in context)
+            {
+                foreach (var ch in c.Sender)
+                    hash = (hash ^ ch) * 16777619;
+                hash = (hash ^ ':') * 16777619;
+                foreach (var ch in c.Text)
+                    hash = (hash ^ ch) * 16777619;
+                hash = (hash ^ '|') * 16777619;
+            }
+            return hash.ToString("x8");
+        }
+    }
+
+    internal static bool LooksLikeContextLeak(string source, string translated, IReadOnlyList<ContextMessage> context)
+    {
+        if (string.IsNullOrWhiteSpace(translated) || context.Count == 0)
+            return false;
+
+        var tr = translated.Trim();
+        if (string.Equals(tr, "[SAME]", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // 1. Model leaked a speaker label from context (e.g. "Alice: ..." or "- Alice: ...")
+        foreach (var ctx in context)
+        {
+            if (ctx.Sender.Length >= 2
+                && !source.Contains(ctx.Sender, StringComparison.OrdinalIgnoreCase))
+            {
+                if (tr.Contains(ctx.Sender + ":", StringComparison.OrdinalIgnoreCase)
+                    || tr.Contains(ctx.Sender + "：", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            // 2. Model copied a substantial context line verbatim into the output
+            if (ctx.Text.Length >= 8
+                && !source.Contains(ctx.Text, StringComparison.OrdinalIgnoreCase)
+                && tr.Contains(ctx.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        // 3. Model leaked prompt scaffolding or bullet formatting on a plain single-line source
+        if (!source.Contains('\n'))
+        {
+            if (tr.StartsWith("- ", StringComparison.Ordinal) && !source.TrimStart().StartsWith("- ", StringComparison.Ordinal))
+                return true;
+            if (tr.Contains("background context", StringComparison.OrdinalIgnoreCase)
+                || tr.Contains("Recent chat in this channel", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        // 4. Severe multi-sentence bloat on a very short single-line message (indicates translating earlier lines too)
+        if (!source.Contains('\n') && source.Length <= 15)
+        {
+            var maxReasonableLen = Math.Max(140, source.Length * 12);
+            if (tr.Length > maxReasonableLen)
+            {
+                var sentenceBreaks = 0;
+                for (var i = 0; i < tr.Length - 1; i++)
+                {
+                    if ((tr[i] is '.' or '!' or '?' or '。' or '！' or '？') && char.IsWhiteSpace(tr[i + 1]))
+                        sentenceBreaks++;
+                }
+                if (sentenceBreaks >= 2)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string PostProcess(string source, string translated, string targetCode, bool preserveNewlines = false)
     {
         var s = translated.Trim();
         if (string.Equals(s, "[SAME]", StringComparison.OrdinalIgnoreCase))
             return s;
 
         // Strip accidental matching outer quotes when the source text was not quoted
-        if (s.Length >= 2)
+        if (!preserveNewlines && s.Length >= 2)
         {
             ReadOnlySpan<(char Open, char Close)> quotePairs =
             [
@@ -630,7 +784,7 @@ public sealed partial class TranslationService : IDisposable
         return false;
     }
 
-    private static string ExtractContent(string json)
+    private static string ExtractContent(string json, bool preserveNewlines = false)
     {
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
@@ -639,6 +793,13 @@ public sealed partial class TranslationService : IDisposable
         var content = choices[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
         // Strip <think>...</think> if a reasoning model emits it
         content = ThinkTagRegex().Replace(content, string.Empty).Trim();
+        if (preserveNewlines)
+        {
+            var lines = content.Replace("\r\n", "\n").Replace('\r', '\n')
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return string.Join("\n", lines);
+        }
+
         // Flatten multiline chat outputs cleanly
         content = content.Replace("\r\n", " ").Replace("\n", " ").Trim();
         return content;

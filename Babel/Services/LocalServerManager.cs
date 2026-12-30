@@ -34,15 +34,19 @@ public sealed partial class LocalServerManager : IDisposable
     private bool cachedHasDownloadedFiles;
     private DateTime lastStorageScanUtc = DateTime.MinValue;
     private long parsedGpuBufferBytes;
+    private long lastActivityTicks = DateTime.UtcNow.Ticks;
 
     public LocalServerState State { get; private set; } = LocalServerState.Stopped;
     public string StatusMessage { get; private set; } = "Stopped";
     public string LoadedModelPath { get; private set; } = string.Empty;
     public bool IsRunningOnGpu { get; private set; }
+    public bool WasIdleStopped { get; private set; }
     public long VramUsageBytes { get; private set; }
     public bool IsDownloading { get; private set; }
     public float DownloadProgress { get; private set; }
     public string DownloadLabel { get; private set; } = string.Empty;
+
+    public void TouchActivity() => Interlocked.Exchange(ref lastActivityTicks, DateTime.UtcNow.Ticks);
 
     public string RuntimeExePath => Path.Combine(runtimeDir, "llama-server.exe");
     public bool HasRuntime => File.Exists(RuntimeExePath);
@@ -571,13 +575,13 @@ public sealed partial class LocalServerManager : IDisposable
                     if (r.IsSuccessStatusCode)
                     {
                         State = LocalServerState.Running;
+                        WasIdleStopped = false;
+                        TouchActivity();
                         LoadedModelPath = modelPath;
                         IsRunningOnGpu = gpuLayers > 0;
                         if (IsRunningOnGpu)
-                        {
                             RefreshVramUsage(proc.Id);
-                            StartVramPolling(proc.Id);
-                        }
+                        StartVramPolling(proc.Id);
                         StatusMessage = FormatRunningStatus();
                         var modeTag = IsRunningOnGpu ? "GPU" : "CPU";
                         log.Info($"Local llama-server ready on port {config.LocalPort} ({modeTag}) with {Path.GetFileName(modelPath)}.");
@@ -607,7 +611,9 @@ public sealed partial class LocalServerManager : IDisposable
         }
     }
 
-    public void Stop()
+    public void Stop() => StopInternal(isIdleStop: false);
+
+    private void StopInternal(bool isIdleStop)
     {
         StopVramPolling();
         StopProcessOnly();
@@ -617,7 +623,10 @@ public sealed partial class LocalServerManager : IDisposable
         VramUsageBytes = 0;
         Interlocked.Exchange(ref parsedGpuBufferBytes, 0);
         State = LocalServerState.Stopped;
-        StatusMessage = "Stopped";
+        WasIdleStopped = isIdleStop;
+        StatusMessage = isIdleStop
+            ? $"Idle-stopped ({config.LocalIdleUnloadMinutes}m) — wakes on next message"
+            : "Stopped";
     }
 
     private void KillOrphanedRuntimeProcesses()
@@ -729,7 +738,7 @@ public sealed partial class LocalServerManager : IDisposable
 
         _ = Task.Run(async () =>
         {
-            while (!ct.IsCancellationRequested && State == LocalServerState.Running && IsRunningOnGpu)
+            while (!ct.IsCancellationRequested && State == LocalServerState.Running)
             {
                 try
                 {
@@ -737,9 +746,25 @@ public sealed partial class LocalServerManager : IDisposable
                     if (ct.IsCancellationRequested || State != LocalServerState.Running)
                         break;
 
-                    RefreshVramUsage(pid);
-                    if (State == LocalServerState.Running)
-                        StatusMessage = FormatRunningStatus();
+                    if (IsRunningOnGpu)
+                    {
+                        RefreshVramUsage(pid);
+                        if (State == LocalServerState.Running)
+                            StatusMessage = FormatRunningStatus();
+                    }
+
+                    var idleMinutes = config.LocalIdleUnloadMinutes;
+                    if (idleMinutes > 0)
+                    {
+                        var lastTicks = Interlocked.Read(ref lastActivityTicks);
+                        var idleFor = DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc);
+                        if (idleFor.TotalMinutes >= idleMinutes)
+                        {
+                            log.Info($"Local AI idle for {idleFor.TotalMinutes:F1}m; stopping to free memory.");
+                            StopInternal(isIdleStop: true);
+                            break;
+                        }
+                    }
                 }
                 catch (OperationCanceledException)
                 {

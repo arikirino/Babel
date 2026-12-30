@@ -23,8 +23,10 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ChatSender chatSender;
     private readonly TranslationService translator;
     private readonly ChatMonitor chatMonitor;
+    private readonly PartyFinderMonitor pfMonitor;
     private readonly LogWindow logWindow;
     private readonly LiveChatWindow liveChatWindow;
+    private readonly PartyFinderWindow pfWindow;
     private readonly ConfigWindow configWindow;
     private readonly OnboardingWindow onboardingWindow;
 
@@ -32,6 +34,7 @@ public sealed class Plugin : IDalamudPlugin
         IDalamudPluginInterface pluginInterface,
         ICommandManager commandManager,
         IChatGui chatGui,
+        IPartyFinderGui partyFinderGui,
         IFramework framework,
         IPlayerState playerState,
         IPluginLog pluginLog)
@@ -52,7 +55,14 @@ public sealed class Plugin : IDalamudPlugin
         translator = new TranslationService(config, localServer, glossary, pluginLog);
 
         logWindow = new LogWindow(config, translator, localServer, () => configWindow!.IsOpen = true, () => liveChatWindow!.IsOpen = true);
-        liveChatWindow = new LiveChatWindow(config, translator, localServer, chatSender, (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo), () => configWindow!.IsOpen = true);
+        liveChatWindow = new LiveChatWindow(
+            config,
+            translator,
+            localServer,
+            chatSender,
+            (entry, echo) => chatMonitor!.TranslateFeedEntry(entry, echo),
+            () => configWindow!.IsOpen = true,
+            (text, onSaved) => configWindow!.OpenGlossaryQuickAdd(text, onSaved));
         chatMonitor = new ChatMonitor(
             config,
             chatGui,
@@ -63,12 +73,27 @@ public sealed class Plugin : IDalamudPlugin
             detector,
             entry => logWindow.AddEntry(entry),
             feed => liveChatWindow.AddEntry(feed));
-        configWindow = new ConfigWindow(config, localServer, glossary, translator, chatMonitor, chatSender, logWindow, liveChatWindow, () => onboardingWindow!.OpenFromStart());
+        pfMonitor = new PartyFinderMonitor(
+            config,
+            partyFinderGui,
+            pluginLog,
+            translator,
+            detector,
+            () => pfWindow?.IsOpen == true);
+        pfWindow = new PartyFinderWindow(
+            config,
+            pfMonitor,
+            translator,
+            localServer,
+            () => configWindow!.IsOpen = true,
+            (text, onSaved) => configWindow!.OpenGlossaryQuickAdd(text, onSaved));
+        configWindow = new ConfigWindow(config, localServer, glossary, translator, chatMonitor, chatSender, logWindow, liveChatWindow, pfWindow, () => onboardingWindow!.OpenFromStart());
         onboardingWindow = new OnboardingWindow(config, localServer, translator, chatMonitor, () => configWindow.IsOpen = true, () => liveChatWindow.IsOpen = true);
 
         windowSystem.AddWindow(configWindow);
         windowSystem.AddWindow(logWindow);
         windowSystem.AddWindow(liveChatWindow);
+        windowSystem.AddWindow(pfWindow);
         windowSystem.AddWindow(onboardingWindow);
 
         if (config.OutputToWindow)
@@ -91,7 +116,7 @@ public sealed class Plugin : IDalamudPlugin
 
         commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel log, /babel send, /babel guide, /babel on, /babel off, /babel toggle, /babel help",
+            HelpMessage = "Open Babel. Subcommands: /babel chat, /babel pf, /babel log, /babel send, /babel guide, /babel on, /babel off, /babel toggle, /babel help",
         });
 
         pluginInterface.UiBuilder.Draw += windowSystem.Draw;
@@ -107,6 +132,10 @@ public sealed class Plugin : IDalamudPlugin
             case "chat":
             case "live":
                 liveChatWindow.Toggle();
+                break;
+            case "pf":
+            case "partyfinder":
+                pfWindow.Toggle();
                 break;
             case "log":
             case "window":
@@ -138,7 +167,7 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "help":
             case "?":
-                chatGui.Print("[Babel] Commands: /babel (settings), /babel send (reply box), /babel chat (Live Chat), /babel log (Log), /babel guide (setup guide), /babel on|off|toggle.");
+                chatGui.Print("[Babel] Commands: /babel (settings), /babel send (reply box), /babel chat (Live Chat), /babel pf (Party Finder), /babel log (Log), /babel guide (setup guide), /babel on|off|toggle.");
                 break;
             default:
                 configWindow.Toggle();
@@ -157,6 +186,7 @@ public sealed class Plugin : IDalamudPlugin
         commandManager.RemoveHandler(CommandName);
         windowSystem.RemoveAllWindows();
 
+        pfMonitor.Dispose();
         chatMonitor.Dispose();
         translator.Dispose();
         localServer.Dispose();

@@ -15,6 +15,7 @@ public sealed class LiveChatWindow : Window
     private readonly ChatSender chatSender;
     private readonly Action<ChatFeedEntry, bool> translateEntry;
     private readonly Action openConfig;
+    private readonly Action<string, Action?> openGlossaryQuickAdd;
     private readonly object entriesLock = new();
     private readonly List<ChatFeedEntry> entries = [];
 
@@ -34,7 +35,8 @@ public sealed class LiveChatWindow : Window
         LocalServerManager localServer,
         ChatSender chatSender,
         Action<ChatFeedEntry, bool> translateEntry,
-        Action openConfig)
+        Action openConfig,
+        Action<string, Action?> openGlossaryQuickAdd)
         : base("Babel - Live Chat###BabelLiveChatWindow")
     {
         this.config = config;
@@ -43,6 +45,7 @@ public sealed class LiveChatWindow : Window
         this.chatSender = chatSender;
         this.translateEntry = translateEntry;
         this.openConfig = openConfig;
+        this.openGlossaryQuickAdd = openGlossaryQuickAdd;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -404,6 +407,14 @@ public sealed class LiveChatWindow : Window
 
         ImGui.SameLine(0, 6);
 
+        if (entry.IsMacroBatch)
+        {
+            ImGui.TextColored(new Vector4(0.95f, 0.78f, 0.40f, 1f), "[Macro]");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"Combined {entry.MacroLineCount}-line macro burst into one translation.");
+            ImGui.SameLine(0, 4);
+        }
+
         if (hasSavedGlossary)
         {
             var tagColor = showingGlossary
@@ -455,6 +466,9 @@ public sealed class LiveChatWindow : Window
                 ImGui.SetClipboardText(entry.OriginalText);
             if (hasTranslation && ImGui.MenuItem("Copy translation"))
                 ImGui.SetClipboardText(displayTranslation);
+            ImGui.Separator();
+            if (ImGui.MenuItem("Add term to Glossary..."))
+                openGlossaryQuickAdd(entry.OriginalText, () => translateEntry(entry, config.LiveChatEchoManual));
             ImGui.EndPopup();
         }
 

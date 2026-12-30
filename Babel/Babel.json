@@ -15,5 +15,6 @@
     "local-ai",
     "utility"
   ],
+  "Changelog": "v0.9.0\n- Party Finder translator (/babel pf): translate foreign PF descriptions right inside Babel.\n- Raid macro batching: combines multi-line raid macros into one clean translation instead of flooding chat.\n- Chat context: uses the last few lines in a channel so short replies make more sense (Qwen & API models).\n- Quick glossary add: right-click any message in Live Chat or Party Finder to add a word and re-translate it right away.\n- Idle auto-stop: optionally stops the local AI when chat is quiet to free GPU memory, then wakes it up on the next message.",
   "IconUrl": "https://raw.githubusercontent.com/arikirino/Babel/main/assets/icon.png"
 }
