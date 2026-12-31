@@ -48,7 +48,7 @@ public static class ModelPresets
             "~1.1 GB",
             "HY-MT1.5-1.8B.Q4_K_M.gguf",
             "https://huggingface.co/mradermacher/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B.Q4_K_M.gguf",
-            "Best all-around pick. Fast and accurate for game chat."),
+            "Best all-around pick for chat and Party Finder. Fast and accurate."),
         new(
             "hymt-q6",
             "HY-MT 1.8B (Quality)",
@@ -72,7 +72,7 @@ public static class ModelPresets
             "~2.1 GB",
             "qwen2.5-3b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            "Follows Casual/Polite/Raid styles better (great for reading JP/CN in English; HY-MT is usually better for replies).",
+            "For casual chat with Style control. Use HY-MT for Party Finder and merc listings.",
             IsHyMt: false),
         new(
             "qwen25-1.5b-q4",

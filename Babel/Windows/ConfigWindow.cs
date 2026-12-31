@@ -1947,15 +1947,15 @@ public sealed class ConfigWindow : Window
             ImGui.PushTextWrapPos(0f);
 
             ImGui.TextColored(Blue, "HY-MT 1.8B (Balanced / Quality / High)");
-            ImGui.TextDisabled("Dedicated translation model. Best overall accuracy in both directions, sticks closely to FFXIV glossary terms, and handles EN → JP/CN replies most reliably. Uses its own built-in natural tone (ignores Style). Balanced (~1.5 GB) is the default pick; Quality (~2.0 GB) and High (~2.3 GB) give slightly smoother phrasing.");
+            ImGui.TextDisabled("Best all-around pick for chat and Party Finder. Gets gil amounts and schedules right, avoids stray JP/prompt leakage, and handles PF shorthand cleanly. Uses a fixed natural tone (ignores Style).");
 
             ImGui.Spacing();
             ImGui.TextColored(Blue, "Qwen 2.5 3B (Tone Control)");
-            ImGui.TextDisabled("General chat model (~2.5 GB VRAM). Best for casual / non-raid chat when you want Style control (Casual, Friendly, Polite, Raid). Great for reading JP/CN in relaxed English; HY-MT is usually steadier for EN → JP/CN replies and strict raid shortforms.");
+            ImGui.TextDisabled("Best for casual, non-raid chat when you want Style control (Casual, Friendly, Polite, Raid). Not recommended for dense Party Finder or merc listings.");
 
             ImGui.Spacing();
             ImGui.TextColored(Blue, "Qwen 2.5 1.5B (General)");
-            ImGui.TextDisabled("Smaller tone-control model (~1.5 GB VRAM). Only needed for Style control on less VRAM; otherwise HY-MT 1.8B (Balanced) is more accurate.");
+            ImGui.TextDisabled("Smaller tone-control option (~1.5 GB VRAM). Only needed if you want Style control on less VRAM; otherwise HY-MT 1.8B is more accurate.");
 
             ImGui.PopTextWrapPos();
             ImGui.Unindent(8f);

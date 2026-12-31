@@ -173,6 +173,11 @@ public sealed class PartyFinderMonitor : IDisposable
         entry.Error = null;
 
         var useGlossary = config.IncludeFfxivGlossary;
+        var dutyContext = !string.IsNullOrWhiteSpace(entry.DutyName)
+            && !string.Equals(entry.DutyName, entry.CategoryName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(entry.DutyName, "None", StringComparison.OrdinalIgnoreCase)
+                ? entry.DutyName
+                : null;
         var label = string.IsNullOrWhiteSpace(entry.DutyName)
             ? $"PF: {entry.LeaderName}"
             : $"PF: {entry.DutyName}";
@@ -185,7 +190,8 @@ public sealed class PartyFinderMonitor : IDisposable
                     entry.Description,
                     label,
                     overrideUseGlossary: useGlossary,
-                    allowSameToken: isAuto);
+                    allowSameToken: isAuto,
+                    dutyName: dutyContext);
 
                 var isSame = string.Equals(result.Text.Trim(), "[SAME]", StringComparison.OrdinalIgnoreCase);
                 if (isAuto && string.IsNullOrEmpty(result.Error)

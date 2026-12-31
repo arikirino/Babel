@@ -15,6 +15,6 @@
     "local-ai",
     "utility"
   ],
-  "Changelog": "v0.9.0\n- Party Finder translator (/babel pf): translate foreign PF descriptions right inside Babel.\n- Raid macro batching: combines multi-line raid macros into one clean translation instead of flooding chat.\n- Chat context: uses the last few lines in a channel so short replies make more sense (Qwen & API models).\n- Quick glossary add: right-click any message in Live Chat or Party Finder to add a word and re-translate it right away.\n- Idle auto-stop: optionally stops the local AI when chat is quiet to free GPU memory, then wakes it up on the next message.",
+  "Changelog": "v0.10.0\n- Party Finder duty context: passes the duty name into the translator so fight-specific shorthand resolves accurately.\n- Expanded JP FFXIV glossary: added PF shorthand (〆, 周, 1飯RC, ギブ解散, 主, 滅, クリ目, 下限こえちかなし), Ultimate/Savage/Chaotic terms, JP worlds, housing wards, and crafting/market terms.\n- Inference guardrails: normalizes full-width digits/symbols, lowers HY-MT temperature for steadier numbers/times, and retries on prompt or JP/〆 leakage.\n- Updated Model Guide: recommends HY-MT 1.8B for chat and Party Finder, and notes Qwen 2.5 3B is best for casual chat with Style control.",
   "IconUrl": "https://raw.githubusercontent.com/arikirino/Babel/main/assets/icon.png"
 }

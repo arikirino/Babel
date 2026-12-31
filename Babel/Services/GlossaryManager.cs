@@ -214,13 +214,19 @@ public sealed partial class GlossaryManager
         "MT", "ST", "H1", "H2", "D1", "D2", "D3", "D4", "T1", "T2", "PH", "BH",
     ];
 
-    public IReadOnlyList<(string Source, string Target)> FindMatches(string sourceText, string targetLanguage, bool? useGlossaryOverride = null)
+    public IReadOnlyList<(string Source, string Target)> FindMatches(
+        string sourceText,
+        string targetLanguage,
+        bool? useGlossaryOverride = null,
+        bool forceRaidContext = false,
+        int maxHints = MaxHintsPerMessage)
     {
         var useGlossary = useGlossaryOverride ?? config.IncludeFfxivGlossary;
         if (!useGlossary || string.IsNullOrWhiteSpace(sourceText))
             return [];
 
         var targetCode = TranslationOptions.NormalizeTargetCode(targetLanguage);
+        var hintLimit = Math.Clamp(maxHints, 1, 24);
 
         List<(string GlossaryId, string Language, bool IsUser, GlossaryEntry Entry, string MatchMode, bool RaidOnly)> fwdSnap;
         List<(string GlossaryId, string Language, bool IsUser, string Alias, string Term, bool RaidOnly)> revSnap;
@@ -235,7 +241,7 @@ public sealed partial class GlossaryManager
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var consumed = new bool[sourceText.Length];
         var lower = sourceText.ToLowerInvariant();
-        var hasRaidContext = HasRaidContextSignal(sourceText);
+        var hasRaidContext = forceRaidContext || HasRaidContextSignal(sourceText);
 
         // Two-pass forward matching: pass 0 matches always-on terms (and unlocks raid context if an FFXIV term hits);
         // pass 1 matches raid-context-gated terms only when raid context is present or the message is standalone.
@@ -246,7 +252,7 @@ public sealed partial class GlossaryManager
             {
                 if (raidOnly != matchRaidOnly)
                     continue;
-                if (rawMatches.Count >= MaxHintsPerMessage)
+                if (rawMatches.Count >= hintLimit)
                     break;
                 if (config.DisabledGlossaryIds.Contains(glossaryId))
                     continue;
@@ -304,7 +310,7 @@ public sealed partial class GlossaryManager
             {
                 if (raidOnly != matchRaidOnly)
                     continue;
-                if (rawMatches.Count >= MaxHintsPerMessage)
+                if (rawMatches.Count >= hintLimit)
                     break;
                 if (config.DisabledGlossaryIds.Contains(glossaryId))
                     continue;
@@ -792,8 +798,6 @@ public sealed partial class GlossaryManager
         var slashIdx = s.IndexOf(" / ", StringComparison.Ordinal);
         if (slashIdx > 0)
             s = s[..slashIdx].Trim();
-        else if (s.Contains('/') && !s.Contains("in/out", StringComparison.OrdinalIgnoreCase))
-            s = s[..s.IndexOf('/')].Trim();
         return s;
     }
 
@@ -1003,7 +1007,7 @@ public sealed partial class GlossaryManager
         var start = 0;
         while (start <= text.Length - term.Length)
         {
-            var idx = text.IndexOf(term, start, StringComparison.Ordinal);
+            var idx = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
             if (idx < 0)
                 return null;
 
@@ -1051,7 +1055,7 @@ public sealed partial class GlossaryManager
         var start = 0;
         while (start <= text.Length - term.Length)
         {
-            var idx = text.IndexOf(term, start, StringComparison.Ordinal);
+            var idx = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
             if (idx < 0)
                 return false;
 

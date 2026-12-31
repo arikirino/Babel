@@ -116,9 +116,10 @@ public sealed partial class TranslationService : IDisposable
         bool? overrideUseGlossary = null,
         IReadOnlyList<ContextMessage>? contextMessages = null,
         bool preserveNewlines = false,
+        string? dutyName = null,
         CancellationToken ct = default)
     {
-        var trimmed = sourceText.Trim();
+        var trimmed = NormalizeInput(sourceText.Trim());
         if (string.IsNullOrEmpty(trimmed))
             return new TranslationResult(string.Empty, 0, false);
 
@@ -126,6 +127,7 @@ public sealed partial class TranslationService : IDisposable
             ? (string.IsNullOrWhiteSpace(config.TargetLanguage) ? "English" : config.TargetLanguage.Trim())
             : overrideTargetLanguage.Trim();
 
+        var cleanDuty = string.IsNullOrWhiteSpace(dutyName) ? string.Empty : dutyName.Trim();
         var (baseUrl, model, apiKey, isHyMt) = ResolveEndpoint();
 
         var useGlossary = overrideUseGlossary ?? config.IncludeFfxivGlossary;
@@ -137,7 +139,7 @@ public sealed partial class TranslationService : IDisposable
                 : [];
 
         var contextKey = effectiveContext.Count > 0 ? ComputeContextKey(effectiveContext) : string.Empty;
-        var cacheKey = $"{target}|{(int)config.Tone}|{useGlossary}|{glossary.Revision}|{allowSameToken}|{preserveNewlines}|{contextKey}|{trimmed}";
+        var cacheKey = $"{target}|{(int)config.Tone}|{useGlossary}|{glossary.Revision}|{allowSameToken}|{preserveNewlines}|{cleanDuty}|{contextKey}|{trimmed}";
         if (config.EnablePhraseCache && cache.TryGetValue(cacheKey, out var cached))
             return new TranslationResult(cached, 0, true);
 
@@ -183,13 +185,15 @@ public sealed partial class TranslationService : IDisposable
 
             var endpoint = baseUrl.TrimEnd('/') + "/chat/completions";
             var targetCode = TranslationOptions.NormalizeTargetCode(target);
+            var isPf = !string.IsNullOrEmpty(cleanDuty)
+                || (!string.IsNullOrWhiteSpace(jobLabel) && jobLabel.StartsWith("PF:", StringComparison.Ordinal));
             var glossaryPairs = string.IsNullOrWhiteSpace(config.CustomPrompt) && useGlossary
-                ? glossary.FindMatches(trimmed, target, useGlossary)
+                ? glossary.FindMatches(trimmed, target, useGlossary, forceRaidContext: !string.IsNullOrEmpty(cleanDuty), maxHints: isPf ? 18 : 12)
                 : [];
-            var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, effectiveContext, preserveNewlines);
+            var messages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, effectiveContext, preserveNewlines, cleanDuty);
             var maxTokens = preserveNewlines ? 512 : 256;
 
-            var (translated, httpErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, messages, maxTokens, preserveNewlines, ct);
+            var (translated, httpErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, messages, maxTokens, preserveNewlines, isPf, ct);
             if (!string.IsNullOrEmpty(httpErr))
                 return new TranslationResult(string.Empty, sw.ElapsedMilliseconds, false, httpErr);
 
@@ -205,8 +209,8 @@ public sealed partial class TranslationService : IDisposable
                 && LooksLikeContextLeak(trimmed, translated, effectiveContext))
             {
                 log.Debug($"Context leak detected for '{Truncate(trimmed, 30)}', retrying without context.");
-                var bareMessages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines);
-                var (bareOut, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, ct);
+                var bareMessages = BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines, cleanDuty);
+                var (bareOut, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, isPf, ct);
                 if (string.IsNullOrEmpty(bareErr) && !string.IsNullOrWhiteSpace(bareOut))
                 {
                     translated = PostProcess(trimmed, bareOut, targetCode, preserveNewlines);
@@ -215,32 +219,32 @@ public sealed partial class TranslationService : IDisposable
                 }
             }
 
-            // Self-healing retry if a small local model slipped into the wrong script
-            // (e.g. HY-MT outputting Chinese on a JP->EN line, or Qwen leaving source CJK in English)
+            // Self-healing retry if a small local model slipped into the wrong script or leaked prompt text
+            // (e.g. HY-MT outputting Chinese on a JP->EN line, Qwen leaving source CJK, or echoing instructions)
             if (string.IsNullOrWhiteSpace(config.CustomPrompt)
                 && !string.Equals(translated, "[SAME]", StringComparison.OrdinalIgnoreCase)
-                && HasWrongScript(translated, targetCode))
+                && (HasWrongScript(translated, targetCode) || LooksLikePromptLeak(translated)))
             {
                 var baseMessagesForRetry = effectiveContext.Count > 0
-                    ? BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines)
+                    ? BuildMessages(trimmed, target, targetCode, glossaryPairs, isHyMt, allowSameToken, [], preserveNewlines, cleanDuty)
                     : messages;
                 var retryMessages = isHyMt
-                    ? BuildHyMtEnglishFallbackMessages(trimmed, target, glossaryPairs)
+                    ? BuildHyMtEnglishFallbackMessages(trimmed, target, glossaryPairs, cleanDuty)
                     : BuildRetryMessages(baseMessagesForRetry, target);
 
-                var (retried, retryErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, retryMessages, maxTokens, preserveNewlines, ct);
+                var (retried, retryErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, retryMessages, maxTokens, preserveNewlines, isPf, ct);
                 if (string.IsNullOrEmpty(retryErr) && !string.IsNullOrWhiteSpace(retried))
                 {
                     var cleanedRetry = PostProcess(trimmed, retried, targetCode, preserveNewlines);
-                    if (!HasWrongScript(cleanedRetry, targetCode))
+                    if (!HasWrongScript(cleanedRetry, targetCode) && !LooksLikePromptLeak(cleanedRetry))
                     {
                         translated = cleanedRetry;
                     }
-                    else if (isHyMt && glossaryPairs.Count > 0)
+                    else if (isHyMt && (glossaryPairs.Count > 0 || !string.IsNullOrEmpty(cleanDuty)))
                     {
-                        // Final clean retry without glossary hints if hints pulled the model off-script
-                        var bareMessages = BuildHyMtEnglishFallbackMessages(trimmed, target, []);
-                        var (bare, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, ct);
+                        // Final clean retry without glossary/duty hints if hints pulled the model off-script
+                        var bareMessages = BuildHyMtEnglishFallbackMessages(trimmed, target, [], string.Empty);
+                        var (bare, bareErr) = await SendCompletionAsync(endpoint, model, apiKey, isHyMt, bareMessages, maxTokens, preserveNewlines, isPf, ct);
                         if (string.IsNullOrEmpty(bareErr) && !string.IsNullOrWhiteSpace(bare))
                             translated = PostProcess(trimmed, bare, targetCode, preserveNewlines);
                     }
@@ -319,6 +323,7 @@ public sealed partial class TranslationService : IDisposable
         ChatMessage[] messages,
         int maxTokens,
         bool preserveNewlines,
+        bool isPf,
         CancellationToken ct)
     {
         object payload = isHyMt
@@ -326,7 +331,7 @@ public sealed partial class TranslationService : IDisposable
             {
                 model,
                 messages,
-                temperature = config.Tone == TranslationTone.Literal ? 0.2 : 0.3,
+                temperature = (config.Tone == TranslationTone.Literal || isPf) ? 0.1 : 0.15,
                 top_p = 0.6,
                 top_k = 20,
                 repeat_penalty = 1.05,
@@ -337,7 +342,7 @@ public sealed partial class TranslationService : IDisposable
             {
                 model,
                 messages,
-                temperature = config.Tone == TranslationTone.Literal ? 0.1 : 0.15,
+                temperature = (config.Tone == TranslationTone.Literal || isPf) ? 0.1 : 0.15,
                 top_p = 0.8,
                 repeat_penalty = 1.05,
                 max_tokens = maxTokens,
@@ -384,7 +389,8 @@ public sealed partial class TranslationService : IDisposable
         bool isHyMt,
         bool allowSameToken,
         IReadOnlyList<ContextMessage> contextMessages,
-        bool preserveNewlines)
+        bool preserveNewlines,
+        string dutyName)
     {
         var toneLabel = TranslationOptions.GetTone(config.Tone).Label;
 
@@ -401,7 +407,7 @@ public sealed partial class TranslationService : IDisposable
         }
 
         if (isHyMt)
-            return BuildHyMtMessages(text, target, targetCode, glossaryPairs);
+            return BuildHyMtMessages(text, target, targetCode, glossaryPairs, dutyName);
 
         var styleHint = BuildStyleHint(config.Tone, targetCode);
 
@@ -411,10 +417,13 @@ public sealed partial class TranslationService : IDisposable
 
         var sb = new StringBuilder();
         sb.Append($"You are an expert chat translator for Final Fantasy XIV players. {sameRule}.\n");
-        sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Every non-jargon word must be in {target} (never leave source-language words mixed in; keep only standard FFXIV tags like MT/ST/H1/H2/D1-D4/AOE/BOSS/CD). Translate everyday conversation naturally and only use FFXIV terms when the message is actually about the game. Stay faithful to the original meaning without adding extra details.\n");
+        sb.Append($"Output ONLY the {target} translation with no quotes or explanations. Translate every word into {target} and do not leave source-language words untranslated. Translate everyday conversation naturally and only use FFXIV terms when the message is about the game. Stay faithful to the original meaning without adding extra details.\n");
         if (preserveNewlines)
             sb.Append("Preserve the line breaks in your translation.\n");
         sb.Append(styleHint);
+
+        if (!string.IsNullOrWhiteSpace(dutyName))
+            sb.Append($"\nParty Finder duty (context only, do not repeat it): {dutyName}.");
 
         if (glossaryPairs.Count > 0)
         {
@@ -477,7 +486,8 @@ public sealed partial class TranslationService : IDisposable
         string text,
         string target,
         string targetCode,
-        IReadOnlyList<(string Source, string Target)> glossaryPairs)
+        IReadOnlyList<(string Source, string Target)> glossaryPairs,
+        string dutyName)
     {
         var sb = new StringBuilder();
         var isChineseTarget = targetCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
@@ -490,18 +500,27 @@ public sealed partial class TranslationService : IDisposable
             foreach (var (src, dst) in glossaryPairs)
                 sb.Append($"{src} 翻译成 {dst}\n");
 
+            if (!string.IsNullOrWhiteSpace(dutyName))
+                sb.Append($"背景副本：{dutyName}\n");
+
             var hyMtTarget = GetHyMtChineseTargetName(targetCode, target);
             sb.Append($"将以下文本翻译为{hyMtTarget}，注意只需要输出翻译后的结果，不要额外解释：\n");
             sb.Append(text);
         }
         else if (isChineseTarget)
         {
+            if (!string.IsNullOrWhiteSpace(dutyName))
+                sb.Append($"背景副本：{dutyName}\n");
+
             var hyMtTarget = GetHyMtChineseTargetName(targetCode, target);
             sb.Append($"将以下文本翻译为{hyMtTarget}，注意只需要输出翻译后的结果，不要额外解释：\n\n");
             sb.Append(text);
         }
         else
         {
+            if (!string.IsNullOrWhiteSpace(dutyName))
+                sb.Append($"Duty: {dutyName}\n");
+
             sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
             sb.Append(text);
         }
@@ -512,7 +531,8 @@ public sealed partial class TranslationService : IDisposable
     private static ChatMessage[] BuildHyMtEnglishFallbackMessages(
         string text,
         string target,
-        IReadOnlyList<(string Source, string Target)> glossaryPairs)
+        IReadOnlyList<(string Source, string Target)> glossaryPairs,
+        string dutyName)
     {
         var sb = new StringBuilder();
         if (glossaryPairs.Count > 0)
@@ -520,14 +540,13 @@ public sealed partial class TranslationService : IDisposable
             sb.Append("Refer to the following translation:\n");
             foreach (var (src, dst) in glossaryPairs)
                 sb.Append($"{src} -> {dst}\n");
-            sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
-            sb.Append(text);
         }
-        else
-        {
-            sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
-            sb.Append(text);
-        }
+
+        if (!string.IsNullOrWhiteSpace(dutyName))
+            sb.Append($"Duty: {dutyName}\n");
+
+        sb.Append($"Translate the following segment into {target}, without additional explanation.\n\n");
+        sb.Append(text);
 
         return [new ChatMessage("user", sb.ToString())];
     }
@@ -706,6 +725,8 @@ public sealed partial class TranslationService : IDisposable
         {
             // Normalize stray Japanese fullwidth laugh 'ｗ' / 'ｗｗ' left at the end of English output
             s = TrailingJpLaughRegex().Replace(s, " lol").Trim();
+            // Strip echoed duty context if stock HY-MT ever parrots 背景副本：
+            s = TrailingDutyEchoRegex().Replace(s, string.Empty).Trim();
         }
         else if (targetCode == "zh-hant")
             s = ChineseScriptConverter.ToTraditional(s);
@@ -715,17 +736,81 @@ public sealed partial class TranslationService : IDisposable
         return s;
     }
 
+    internal static string NormalizeInput(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text;
+
+        StringBuilder? sb = null;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            var mapped = ch;
+
+            if (ch >= '\uFF10' && ch <= '\uFF19')
+                mapped = (char)(ch - 0xFEE0); // ０-９ -> 0-9
+            else if (ch >= '\uFF21' && ch <= '\uFF3A' && ch != '\uFF37')
+                mapped = (char)(ch - 0xFEE0); // Ａ-Ｚ (keep Ｗ for JP laugh handling)
+            else if (ch >= '\uFF41' && ch <= '\uFF5A' && ch != '\uFF57')
+                mapped = (char)(ch - 0xFEE0); // ａ-ｚ (keep ｗ for JP laugh handling)
+            else if (ch == '\uFF0F')
+                mapped = '/'; // ／ -> /
+            else if (ch == '\uFF1A' && IsDigitAt(text, i - 1) && IsDigitAt(text, i + 1))
+                mapped = ':'; // 10：45 -> 10:45
+            else if ((ch is '\uFF0D' or '\u2212' or '\u2010' or '\u2013' or '\u2014')
+                && IsDigitAt(text, i - 1) && IsDigitAt(text, i + 1))
+                mapped = '-'; // １７－７ -> 17-7
+
+            if (mapped != ch)
+            {
+                sb ??= new StringBuilder(text.Length).Append(text, 0, i);
+                sb.Append(mapped);
+            }
+            else if (sb != null)
+            {
+                sb.Append(ch);
+            }
+        }
+
+        return sb?.ToString() ?? text;
+    }
+
+    private static bool IsDigitAt(string text, int index)
+    {
+        if (index < 0 || index >= text.Length)
+            return false;
+        var ch = text[index];
+        return (ch >= '0' && ch <= '9') || (ch >= '\uFF10' && ch <= '\uFF19');
+    }
+
+    internal static bool LooksLikePromptLeak(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return false;
+
+        return output.Contains("no source language", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("only FFXIV tags", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("MT/ST/H1/H2", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("Translate the following segment", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("without additional explanation", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("Party Finder duty (context only", StringComparison.OrdinalIgnoreCase)
+            || output.Contains("参考下面的翻译", StringComparison.Ordinal)
+            || output.Contains("不要额外解释", StringComparison.Ordinal)
+            || output.Contains("背景副本：", StringComparison.Ordinal);
+    }
+
     private static bool HasWrongScript(string output, string targetCode)
     {
         if (string.IsNullOrWhiteSpace(output))
             return false;
 
-        // Latin-script targets should never contain CJK characters
+        // Latin-script targets should never contain CJK characters or 〆
         if (targetCode is "en" or "fr" or "de" or "es" or "pt" or "it" or "pl" or "nl" or "vi" or "id" or "tl")
         {
             foreach (var ch in output)
             {
-                if ((ch >= '\u3040' && ch <= '\u30FF')
+                if (ch == '\u3006'
+                    || (ch >= '\u3040' && ch <= '\u30FF')
                     || (ch >= '\u4E00' && ch <= '\u9FFF')
                     || (ch >= '\u3400' && ch <= '\u4DBF')
                     || (ch >= '\uAC00' && ch <= '\uD7AF'))
@@ -813,6 +898,9 @@ public sealed partial class TranslationService : IDisposable
 
     [GeneratedRegex(@"(?:(?:\s*,\s*|\s+)[ｗＷ]+|[ｗＷ]{1,5}|(?:\s*,\s*|\s+)w{2,5})\s*$")]
     private static partial Regex TrailingJpLaughRegex();
+
+    [GeneratedRegex(@"(?:^|\s*[.。]?\s*)(?:The\s+)?Background\s+(?:dungeon|copy|instance|strat|raid)\s*(?::|is)\s*[^\r\n]+(?:\r?\n)?", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingDutyEchoRegex();
 
     public void Dispose()
     {

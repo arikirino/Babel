@@ -36,10 +36,10 @@ public sealed class OnboardingWindow : Window
 
     private static readonly (string Id, string ShortName, string EasySummary)[] EasyLocalChoices =
     [
-        ("hymt-q4", "Balanced (Recommended)", "Fast and accurate for everyday & raid chat. Uses ~1.5 GB GPU memory (1.1 GB download)."),
+        ("hymt-q4", "Balanced (Recommended)", "Fast and accurate for chat and Party Finder. Uses ~1.5 GB GPU memory (1.1 GB download)."),
         ("hymt-q6", "Quality", "A bit smoother if you have extra GPU memory to spare. Uses ~2.0 GB (1.5 GB download)."),
         ("hymt-q8", "High Quality", "Best HY-MT precision if you have over 2 GB GPU memory free. Uses ~2.3 GB (1.9 GB download)."),
-        ("qwen25-3b-q4", "Tone Control (Qwen 3B)", "Follows Casual, Friendly, and Polite styles better. Uses ~2.5 GB GPU memory (2.1 GB download)."),
+        ("qwen25-3b-q4", "Tone Control (Qwen 3B)", "For casual chat with Style control (use HY-MT for Party Finder). Uses ~2.5 GB GPU memory (2.1 GB download)."),
     ];
 
     private static readonly (XivChatType Type, string Label)[] QuickChannels =
