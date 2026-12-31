@@ -141,6 +141,25 @@ public sealed class PartyFinderWindow : Window
             ImGui.SetTooltip("Use FFXIV and custom glossaries");
 
         ImGui.SameLine(0, 8);
+        var showParty = config.PartyFinderShowPartyStatus;
+        if (ImGui.Checkbox("Party", ref showParty))
+        {
+            config.PartyFinderShowPartyStatus = showParty;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Show filled and open party slots");
+
+        ImGui.SameLine(0, 8);
+        var showTags = config.PartyFinderShowTags;
+        if (ImGui.Checkbox("Tags", ref showTags))
+        {
+            config.PartyFinderShowTags = showTags;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Show PF tags (Practice, Duty Complete, Min iLvl, etc.)");
+
         using (ImRaii.Disabled(visible.Count == 0))
         {
             if (ImGui.SmallButton("Translate all"))
@@ -150,7 +169,7 @@ public sealed class PartyFinderWindow : Window
             ImGui.SetTooltip("Translate all untranslated listings");
 
         ImGui.SameLine(0, 8);
-        ImGui.SetNextItemWidth(100);
+        ImGui.SetNextItemWidth(160);
         ImGui.InputTextWithHint("##PfFilter", "Filter...", ref filterText, 128);
 
         ImGui.SameLine(0, 6);
@@ -195,6 +214,17 @@ public sealed class PartyFinderWindow : Window
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(entry.IsTranslating ? "Translating..." : "Translate listing");
 
+        ImGui.SameLine(0, 4);
+        using (ImRaii.Disabled(entry.Id == 0))
+        {
+            using var openColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.20f, 0.32f, 0.44f, 0.85f));
+            using var openPad = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(6, 1));
+            if (ImGui.Button("Open PF##pfopen"))
+                pfMonitor.OpenListing(entry.Id);
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open this listing directly in Party Finder");
+
         ImGui.SameLine(0, 6);
         ImGui.TextColored(new Vector4(0.65f, 0.78f, 0.98f, 1f), $"[{entry.DutyName}]");
         ImGui.SameLine(0, 6);
@@ -206,12 +236,21 @@ public sealed class PartyFinderWindow : Window
         }
 
         ImGui.Indent(30f);
+
+        if (config.PartyFinderShowPartyStatus && entry.Slots.Count > 0)
+            DrawPartySlots(entry.Slots);
+
+        if (config.PartyFinderShowTags && entry.Tags.Count > 0)
+            DrawTags(entry.Tags);
+
         ImGui.PushTextWrapPos(0f);
         ImGui.TextUnformatted(entry.Description);
         ImGui.PopTextWrapPos();
 
         if (ImGui.BeginPopupContextItem($"pf_ctx_{entry.Id}"))
         {
+            if (entry.Id != 0 && ImGui.MenuItem("Open PF"))
+                pfMonitor.OpenListing(entry.Id);
             if (ImGui.MenuItem("Translate"))
                 pfMonitor.TranslateEntry(entry, isAuto: false);
             if (ImGui.MenuItem("Copy original"))
@@ -243,4 +282,98 @@ public sealed class PartyFinderWindow : Window
 
         ImGui.Unindent(30f);
     }
+
+    private static void DrawPartySlots(List<PartySlotInfo> slots)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var maxX = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X;
+        const float padX = 5f;
+        const float padY = 1f;
+        const float gapX = 4f;
+        var lineHeight = ImGui.GetTextLineHeight() + padY * 2f;
+
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            var textSize = ImGui.CalcTextSize(slot.Label);
+            var chipWidth = MathF.Max(30f, textSize.X + padX * 2f);
+
+            if (i > 0)
+            {
+                ImGui.SameLine(0, gapX);
+                if (ImGui.GetCursorScreenPos().X + chipWidth > maxX)
+                    ImGui.NewLine();
+            }
+
+            var pos = ImGui.GetCursorScreenPos();
+            var end = new Vector2(pos.X + chipWidth, pos.Y + lineHeight);
+
+            var (bgCol, borderCol, textCol) = GetSlotColors(slot.Role, slot.IsFilled);
+            drawList.AddRectFilled(pos, end, bgCol, 3f);
+            drawList.AddRect(pos, end, borderCol, 3f);
+
+            var textPos = new Vector2(pos.X + (chipWidth - textSize.X) * 0.5f, pos.Y + padY);
+            drawList.AddText(textPos, textCol, slot.Label);
+
+            ImGui.Dummy(new Vector2(chipWidth, lineHeight));
+            if (ImGui.IsItemHovered() && !string.IsNullOrEmpty(slot.Tooltip))
+                ImGui.SetTooltip(slot.Tooltip);
+        }
+    }
+
+    private static void DrawTags(List<PartyFinderTag> tags)
+    {
+        var maxX = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X;
+
+        for (var i = 0; i < tags.Count; i++)
+        {
+            var tag = tags[i];
+            var label = $"[{tag.Text}]";
+            var width = ImGui.CalcTextSize(label).X;
+
+            if (i > 0)
+            {
+                ImGui.SameLine(0, 6);
+                if (ImGui.GetCursorScreenPos().X + width > maxX)
+                    ImGui.NewLine();
+            }
+
+            ImGui.TextColored(GetTagColor(tag.Kind), label);
+        }
+    }
+
+    private static (uint Bg, uint Border, uint Text) GetSlotColors(PartySlotRole role, bool isFilled)
+    {
+        var baseRgb = role switch
+        {
+            PartySlotRole.Tank => new Vector3(0.24f, 0.44f, 0.78f),
+            PartySlotRole.Healer => new Vector3(0.24f, 0.62f, 0.36f),
+            PartySlotRole.Dps => new Vector3(0.72f, 0.28f, 0.30f),
+            _ => new Vector3(0.45f, 0.46f, 0.52f),
+        };
+
+        if (isFilled)
+        {
+            var bg = ImGui.ColorConvertFloat4ToU32(new Vector4(baseRgb.X * 0.75f, baseRgb.Y * 0.75f, baseRgb.Z * 0.75f, 0.85f));
+            var border = ImGui.ColorConvertFloat4ToU32(new Vector4(baseRgb.X, baseRgb.Y, baseRgb.Z, 0.95f));
+            var text = ImGui.ColorConvertFloat4ToU32(new Vector4(0.96f, 0.97f, 0.99f, 1f));
+            return (bg, border, text);
+        }
+        else
+        {
+            var bg = ImGui.ColorConvertFloat4ToU32(new Vector4(baseRgb.X * 0.30f, baseRgb.Y * 0.30f, baseRgb.Z * 0.30f, 0.35f));
+            var border = ImGui.ColorConvertFloat4ToU32(new Vector4(baseRgb.X * 0.80f, baseRgb.Y * 0.80f, baseRgb.Z * 0.80f, 0.60f));
+            var text = ImGui.ColorConvertFloat4ToU32(new Vector4(0.76f, 0.78f, 0.82f, 0.90f));
+            return (bg, border, text);
+        }
+    }
+
+    private static Vector4 GetTagColor(PartyTagKind kind) => kind switch
+    {
+        PartyTagKind.Objective => new Vector4(0.56f, 0.86f, 0.74f, 1f),
+        PartyTagKind.Condition => new Vector4(0.95f, 0.82f, 0.48f, 1f),
+        PartyTagKind.Loot => new Vector4(0.80f, 0.70f, 0.96f, 1f),
+        PartyTagKind.Meta => new Vector4(0.68f, 0.84f, 0.96f, 1f),
+        _ => new Vector4(0.74f, 0.76f, 0.82f, 1f),
+    };
 }

@@ -76,6 +76,7 @@ public sealed class Plugin : IDalamudPlugin
         pfMonitor = new PartyFinderMonitor(
             config,
             partyFinderGui,
+            framework,
             pluginLog,
             translator,
             detector,

@@ -1,5 +1,26 @@
 namespace Babel.Models;
 
+public enum PartySlotRole
+{
+    Any = 0,
+    Tank = 1,
+    Healer = 2,
+    Dps = 3,
+}
+
+public enum PartyTagKind
+{
+    Objective = 0,
+    Condition = 1,
+    Rule = 2,
+    Loot = 3,
+    Meta = 4,
+}
+
+public sealed record PartySlotInfo(bool IsFilled, string Label, PartySlotRole Role, string Tooltip);
+
+public sealed record PartyFinderTag(string Text, PartyTagKind Kind);
+
 public sealed class PartyFinderEntry
 {
     public ulong Id { get; init; }
@@ -9,6 +30,8 @@ public sealed class PartyFinderEntry
     public string CategoryName { get; set; } = string.Empty;
     public byte SlotsFilled { get; set; }
     public byte SlotsAvailable { get; set; }
+    public List<PartySlotInfo> Slots { get; set; } = [];
+    public List<PartyFinderTag> Tags { get; set; } = [];
     public string Description { get; set; } = string.Empty;
     public bool IsForeign { get; set; }
     public long RefreshId { get; set; }

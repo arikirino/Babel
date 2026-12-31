@@ -63,6 +63,8 @@ public sealed class Configuration : IPluginConfiguration
     // Party Finder translator
     public bool PartyFinderForeignOnly { get; set; } = true;
     public bool PartyFinderAutoTranslate { get; set; } = false;
+    public bool PartyFinderShowPartyStatus { get; set; } = true;
+    public bool PartyFinderShowTags { get; set; } = true;
 
     // Outgoing type-to-translate
     public string ComposeTargetLanguage { get; set; } = "Japanese";
