@@ -1892,6 +1892,42 @@ public sealed class ConfigWindow : Window
             ImGui.PopTextWrapPos();
         }
 
+        var downloadedModels = localServer.GetDownloadedModels();
+        var hasOldStockHyMt = downloadedModels.Any(m =>
+            m.FileName.StartsWith("HY-MT1.5-1.8B.Q", StringComparison.OrdinalIgnoreCase));
+        var usingOldStockHyMt = config.SelectedLocalPresetId is "hymt-q4" or "hymt-q6" or "hymt-q8";
+        if (hasOldStockHyMt || usingOldStockHyMt)
+        {
+            ImGui.Spacing();
+            using var warnBg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.22f, 0.16f, 0.08f, 0.85f));
+            using var warnBox = ImRaii.Child("##OldHyMtNotice", new Vector2(-1, Scale(usingOldStockHyMt ? 74f : 52f)), true);
+            if (warnBox.Success)
+            {
+                ImGui.PushTextWrapPos(0f);
+                ImGui.TextColored(Amber, "New FFXIV-tuned HY-MT 1.8B models are available.");
+                ImGui.TextDisabled("Switch to an HY-MT 1.8B FFXIV model, download it, and delete your old stock HY-MT1.5-1.8B file in Downloaded Models below to free space.");
+                ImGui.PopTextWrapPos();
+                if (usingOldStockHyMt)
+                {
+                    var mappedId = config.SelectedLocalPresetId switch
+                    {
+                        "hymt-q6" => "hymt-babel-q6",
+                        "hymt-q8" => "hymt-babel-q8",
+                        _ => "hymt-babel-q4",
+                    };
+                    if (ImGui.SmallButton("Switch to FFXIV model"))
+                    {
+                        config.SelectedLocalPresetId = mappedId;
+                        config.CustomGgufPath = string.Empty;
+                        config.Save();
+                        translator.ClearCache();
+                        if (localServer.State == LocalServerState.Running)
+                            localServer.Stop();
+                    }
+                }
+            }
+        }
+
         ImGui.Spacing();
 
         using (var table = BeginFormTable("##LocalPresetTbl", Scale(100f)))
@@ -1946,8 +1982,12 @@ public sealed class ConfigWindow : Window
             ImGui.Indent(8f);
             ImGui.PushTextWrapPos(0f);
 
-            ImGui.TextColored(Blue, "HY-MT 1.8B (Balanced / Quality / High)");
-            ImGui.TextDisabled("Best all-around pick for chat and Party Finder. Gets gil amounts and schedules right, avoids stray JP/prompt leakage, and handles PF shorthand cleanly. Uses a fixed natural tone (ignores Style).");
+            ImGui.TextColored(Blue, "HY-MT 1.8B FFXIV (Balanced / Quality / High)");
+            ImGui.TextDisabled("Our retrained pick for both chat and Party Finder. Gets gil amounts, schedules, and JP PF shorthand right with no prompt leakage. Uses a fixed natural tone (ignores Style).");
+
+            ImGui.Spacing();
+            ImGui.TextColored(Blue, "HY-MT 1.8B Stock");
+            ImGui.TextDisabled("Original untuned HY-MT 1.8B. Still available if you already downloaded it, though the FFXIV version handles Party Finder much better.");
 
             ImGui.Spacing();
             ImGui.TextColored(Blue, "Qwen 2.5 3B (Tone Control)");
@@ -1962,7 +2002,6 @@ public sealed class ConfigWindow : Window
             ImGui.Spacing();
         }
 
-        var downloadedModels = localServer.GetDownloadedModels();
         var totalGb = downloadedModels.Sum(m => m.SizeBytes) / 1073741824.0;
         if (ImGui.CollapsingHeader($"Downloaded Models ({downloadedModels.Count} · {totalGb:F2} GB)##DownloadedModels"))
         {

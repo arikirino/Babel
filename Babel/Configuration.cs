@@ -25,7 +25,7 @@ public sealed class Configuration : IPluginConfiguration
     public BackendMode BackendMode { get; set; } = BackendMode.ManagedLocal;
 
     // Managed local llama-server settings
-    public string SelectedLocalPresetId { get; set; } = "hymt-q4";
+    public string SelectedLocalPresetId { get; set; } = "hymt-babel-q4";
     public string CustomGgufPath { get; set; } = string.Empty;
     public int LocalPort { get; set; } = 18421;
     public int GpuLayers { get; set; } = 99;
