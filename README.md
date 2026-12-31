@@ -1,8 +1,6 @@
 # Babel
 
-Chat and Party Finder translator for FFXIV.
-
-Translates player chat and PF listings with a local AI or your own API key, plus a reply box to translate back. Tuned for casual EN <-> JP chat, with built-in JP/CN FFXIV glossaries.
+Chat and Party Finder translator for FFXIV. Uses our retrained local AI or your own API key, tuned for casual EN <-> JP chat with built-in JP/CN FFXIV glossaries.
 
 ## Models
 
