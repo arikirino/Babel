@@ -27,3 +27,4 @@ out/
 # Secrets / local config
 *.local.json
 /Game8 Sites/
+/Data/
