@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -22,6 +24,7 @@ public sealed partial class LocalServerManager : IDisposable
     private readonly Configuration config;
     private readonly IPluginLog log;
     private readonly HttpClient http;
+    private readonly HttpClient directHttp;
     private readonly string baseDir;
     private readonly string runtimeDir;
     private readonly string modelsDir;
@@ -64,8 +67,104 @@ public sealed partial class LocalServerManager : IDisposable
         runtimeDir = Path.Combine(baseDir, "runtime");
         modelsDir = Path.Combine(baseDir, "models");
 
-        http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Babel-FFXIV-Plugin");
+        http = CreateHttpClient(useProxy: true);
+        directHttp = CreateHttpClient(useProxy: false);
+    }
+
+    private static HttpClient CreateHttpClient(bool useProxy)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = useProxy,
+            AutomaticDecompression = DecompressionMethods.All,
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            ConnectCallback = ConnectIpv4FirstAsync,
+        };
+
+        var client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromMinutes(30),
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Babel-FFXIV-Plugin");
+        return client;
+    }
+
+    private static async ValueTask<Stream> ConnectIpv4FirstAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken ct)
+    {
+        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
+        if (addresses.Length == 0)
+            throw new SocketException((int)SocketError.HostNotFound);
+
+        // Prefer IPv4 first so a blackholed IPv6 route doesn't stall and time out the connection
+        var ordered = addresses
+            .OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
+            .ToArray();
+
+        Exception? lastError = null;
+        foreach (var address in ordered)
+        {
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                NoDelay = true,
+            };
+            try
+            {
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(10));
+                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), connectCts.Token);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                socket.Dispose();
+                lastError = ex;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        throw lastError ?? new SocketException((int)SocketError.TimedOut);
+    }
+
+    private async Task<HttpResponseMessage> SendWithFallbackAsync(
+        Func<HttpClient, CancellationToken, Task<HttpResponseMessage>> send,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await send(http, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException or SocketException)
+        {
+            log.Warning($"Download request failed ({ex.Message}); retrying without system proxy...");
+            await Task.Delay(500, ct);
+            return await send(directHttp, ct);
+        }
+    }
+
+    public void OpenManualDownloadUrl(LocalModelPreset preset)
+    {
+        var url = !HasRuntime
+            ? "https://github.com/ggml-org/llama.cpp/releases/latest"
+            : preset.DownloadUrl;
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            log.Warning(ex, $"Failed to open download URL {url}");
+        }
     }
 
     public long GetTotalDownloadedBytes()
@@ -386,7 +485,22 @@ public sealed partial class LocalServerManager : IDisposable
 
     private async Task<(string? Url, string? Name)> FindLlamaReleaseAssetAsync(string preferredSuffix, string fallbackSuffix, CancellationToken ct)
     {
-        using var resp = await http.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", ct);
+        // Primary: resolve via github.com/releases/latest + expanded_assets (avoids api.github.com blocks & rate limits)
+        try
+        {
+            var viaWeb = await TryFindLlamaAssetViaReleasesPageAsync(preferredSuffix, fallbackSuffix, ct);
+            if (!string.IsNullOrEmpty(viaWeb.Url))
+                return viaWeb;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.Warning($"GitHub releases page lookup failed ({ex.Message}); falling back to GitHub API...");
+        }
+
+        // Fallback: GitHub REST API (covers the brief window when the newest release is still building Windows zips)
+        using var resp = await SendWithFallbackAsync(
+            (c, token) => c.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", token),
+            ct);
         resp.EnsureSuccessStatusCode();
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
@@ -410,6 +524,50 @@ public sealed partial class LocalServerManager : IDisposable
                     fallbackUrl = asset.GetProperty("browser_download_url").GetString();
                     fallbackName = name;
                 }
+            }
+        }
+
+        return (fallbackUrl, fallbackName);
+    }
+
+    private async Task<(string? Url, string? Name)> TryFindLlamaAssetViaReleasesPageAsync(string preferredSuffix, string fallbackSuffix, CancellationToken ct)
+    {
+        using var latestResp = await SendWithFallbackAsync(
+            (c, token) => c.GetAsync("https://github.com/ggml-org/llama.cpp/releases/latest", HttpCompletionOption.ResponseHeadersRead, token),
+            ct);
+        latestResp.EnsureSuccessStatusCode();
+
+        var finalPath = latestResp.RequestMessage?.RequestUri?.AbsolutePath ?? string.Empty;
+        const string tagMarker = "/releases/tag/";
+        var idx = finalPath.IndexOf(tagMarker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+            return (null, null);
+
+        var tag = finalPath[(idx + tagMarker.Length)..].Trim('/');
+        if (string.IsNullOrEmpty(tag))
+            return (null, null);
+
+        using var assetsResp = await SendWithFallbackAsync(
+            (c, token) => c.GetAsync($"https://github.com/ggml-org/llama.cpp/releases/expanded_assets/{Uri.EscapeDataString(tag)}", token),
+            ct);
+        assetsResp.EnsureSuccessStatusCode();
+
+        var html = await assetsResp.Content.ReadAsStringAsync(ct);
+        string? fallbackUrl = null;
+        string? fallbackName = null;
+
+        foreach (Match match in ReleaseAssetHrefRegex().Matches(html))
+        {
+            var href = match.Groups[1].Value;
+            var slash = href.LastIndexOf('/');
+            var name = slash >= 0 ? href[(slash + 1)..] : href;
+            if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
+                return ("https://github.com" + href, name);
+
+            if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                fallbackUrl = "https://github.com" + href;
+                fallbackName = name;
             }
         }
 
@@ -682,7 +840,9 @@ public sealed partial class LocalServerManager : IDisposable
     private async Task DownloadFileWithProgressAsync(string url, string destinationPath, string label, CancellationToken ct)
     {
         DownloadLabel = label;
-        using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var resp = await SendWithFallbackAsync(
+            (c, token) => c.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token),
+            ct);
         resp.EnsureSuccessStatusCode();
 
         var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
@@ -714,6 +874,7 @@ public sealed partial class LocalServerManager : IDisposable
         StopVramPolling();
         StopProcessOnly();
         http.Dispose();
+        directHttp.Dispose();
     }
 
     private string FormatRunningStatus()
@@ -904,4 +1065,7 @@ public sealed partial class LocalServerManager : IDisposable
 
     [GeneratedRegex(@"\b(?:Vulkan|CUDA|ROCm|SYCL|Metal)\d*\s+[^=]*buffer size\s*=\s*([\d.]+)\s*(MiB|GiB|MB|GB)", RegexOptions.IgnoreCase)]
     private static partial Regex GpuBufferRegex();
+
+    [GeneratedRegex(@"href=""(/ggml-org/llama\.cpp/releases/download/[^""]+\.zip)""", RegexOptions.IgnoreCase)]
+    private static partial Regex ReleaseAssetHrefRegex();
 }
