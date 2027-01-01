@@ -15,6 +15,6 @@
     "local-ai",
     "utility"
   ],
-  "Changelog": "v0.11.0\n- Built-in retrained HY-MT 1.8B FFXIV models are now the default: one-click download for Balanced (Q4_K_M), Quality (Q6_K), and High (Q8_0) right in Settings > Model and the Setup Guide.\n- Tuned for JP Party Finder shorthand, gil amounts, schedules, and everyday JP/EN/CN chat.\n- Upgrading from an older version: open Settings > Model, switch to an HY-MT 1.8B FFXIV model, download it, and delete your old stock HY-MT1.5-1.8B file under Downloaded Models to free disk space.",
+  "Changelog": "v0.13.0\n- Added a Developer tools toggle in Settings > Output that unlocks a Copy all button in Live Chat and Party Finder (copies duty info, tags, party slots, raw text, and translations).",
   "IconUrl": "https://raw.githubusercontent.com/arikirino/Babel/main/assets/icon.png"
 }

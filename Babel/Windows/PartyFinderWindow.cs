@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Babel.Models;
 using Babel.Services;
 using Dalamud.Bindings.ImGui;
@@ -17,6 +18,7 @@ public sealed class PartyFinderWindow : Window
     private readonly Action<string, Action?> openGlossaryQuickAdd;
 
     private string filterText = string.Empty;
+    private DateTime copiedUntilUtc = DateTime.MinValue;
 
     public PartyFinderWindow(
         Configuration config,
@@ -168,6 +170,22 @@ public sealed class PartyFinderWindow : Window
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Translate all untranslated listings");
 
+        if (config.DeveloperMode)
+        {
+            ImGui.SameLine(0, 6);
+            var justCopied = DateTime.UtcNow < copiedUntilUtc;
+            using (ImRaii.Disabled(visible.Count == 0))
+            {
+                if (ImGui.SmallButton(justCopied ? "Copied##PfCopyAll" : "Copy all##PfCopyAll"))
+                {
+                    ImGui.SetClipboardText(FormatEntriesForCopy(visible));
+                    copiedUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+                }
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Copy visible listings, raw and translated");
+        }
+
         ImGui.SameLine(0, 8);
         ImGui.SetNextItemWidth(160);
         ImGui.InputTextWithHint("##PfFilter", "Filter...", ref filterText, 128);
@@ -257,6 +275,8 @@ public sealed class PartyFinderWindow : Window
                 ImGui.SetClipboardText(entry.Description);
             if (hasTranslation && ImGui.MenuItem("Copy translation"))
                 ImGui.SetClipboardText(displayTranslation);
+            if (config.DeveloperMode && ImGui.MenuItem("Copy entry"))
+                ImGui.SetClipboardText(FormatSingleEntry(entry));
             ImGui.Separator();
             if (ImGui.MenuItem("Add term to Glossary..."))
                 openGlossaryQuickAdd(entry.Description, () => pfMonitor.TranslateEntry(entry, isAuto: false));
@@ -376,4 +396,63 @@ public sealed class PartyFinderWindow : Window
         PartyTagKind.Meta => new Vector4(0.68f, 0.84f, 0.96f, 1f),
         _ => new Vector4(0.74f, 0.76f, 0.82f, 1f),
     };
+
+    private string FormatEntriesForCopy(IReadOnlyList<PartyFinderEntry> list)
+    {
+        var sb = new StringBuilder();
+        var glossaryOn = config.IncludeFfxivGlossary;
+        sb.AppendLine($"Babel Party Finder ({list.Count} {(list.Count == 1 ? "listing" : "listings")}, Glossary: {(glossaryOn ? "On" : "Off")}, Target: {config.TargetLanguage})");
+        sb.AppendLine("---");
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (i > 0)
+                sb.AppendLine();
+            AppendEntry(sb, list[i], glossaryOn, i + 1);
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string FormatSingleEntry(PartyFinderEntry entry)
+    {
+        var sb = new StringBuilder();
+        AppendEntry(sb, entry, config.IncludeFfxivGlossary, index: null);
+        return sb.ToString().TrimEnd();
+    }
+
+    private static void AppendEntry(StringBuilder sb, PartyFinderEntry entry, bool glossaryEnabled, int? index)
+    {
+        if (index.HasValue)
+            sb.Append($"[{index.Value}] ");
+
+        sb.Append(string.IsNullOrWhiteSpace(entry.DutyName) ? "Party Finder" : entry.DutyName);
+        if (!string.IsNullOrWhiteSpace(entry.CategoryName)
+            && !string.Equals(entry.CategoryName, entry.DutyName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(entry.CategoryName, "None", StringComparison.OrdinalIgnoreCase))
+        {
+            sb.Append($" ({entry.CategoryName})");
+        }
+
+        sb.Append($" | {entry.FormatLeader(includeWorld: true)}");
+        if (entry.SlotsAvailable > 0)
+            sb.Append($" ({entry.SlotsFilled}/{entry.SlotsAvailable})");
+        sb.AppendLine();
+
+        if (entry.Slots.Count > 0)
+            sb.AppendLine($"Party: {string.Join(", ", entry.Slots.Select(s => s.IsFilled ? s.Label : $"[{s.Label}]"))}");
+
+        if (entry.Tags.Count > 0)
+            sb.AppendLine($"Tags: {string.Join(", ", entry.Tags.Select(t => t.Text))}");
+
+        sb.AppendLine($"Raw: {entry.Description}");
+
+        var displayTranslation = entry.GetDisplayTranslation(glossaryEnabled);
+        if (!string.IsNullOrEmpty(entry.Error))
+            sb.AppendLine($"Error: {entry.Error}");
+        else if (!string.IsNullOrWhiteSpace(displayTranslation))
+            sb.AppendLine($"Translated: {displayTranslation}");
+        else
+            sb.AppendLine("Translated: (not translated)");
+    }
 }

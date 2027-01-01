@@ -105,6 +105,9 @@ public sealed class Configuration : IPluginConfiguration
     public float WindowBgAlpha { get; set; } = 0.85f;
     public int WindowMaxEntries { get; set; } = 200;
 
+    // Developer tools
+    public bool DeveloperMode { get; set; } = false;
+
     [NonSerialized]
     private IDalamudPluginInterface? pluginInterface;
 

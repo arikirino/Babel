@@ -1668,6 +1668,21 @@ public sealed class ConfigWindow : Window
             }
 
             ImGui.Unindent(8f);
+            ImGui.Spacing();
+        }
+
+        var devFlags = config.DeveloperMode ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
+        if (ImGui.CollapsingHeader("Developer##DevSection", devFlags))
+        {
+            ImGui.Indent(8f);
+            var devMode = config.DeveloperMode;
+            if (ImGui.Checkbox("Developer tools", ref devMode))
+            {
+                config.DeveloperMode = devMode;
+                config.Save();
+            }
+            Tooltip("Adds Copy all to Live Chat and PF");
+            ImGui.Unindent(8f);
         }
     }
 

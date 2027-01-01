@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Babel.Models;
 using Babel.Services;
 using Dalamud.Bindings.ImGui;
@@ -21,6 +22,7 @@ public sealed class LiveChatWindow : Window
 
     private string filterText = string.Empty;
     private bool scrollToBottom;
+    private DateTime copiedUntilUtc = DateTime.MinValue;
 
     // Bottom quick compose state
     private string composeInput = string.Empty;
@@ -84,16 +86,17 @@ public sealed class LiveChatWindow : Window
 
     public override void Draw()
     {
-        DrawToolbar();
-        DrawLocalAiNoticeIfNeeded();
-        LogWindow.DrawProgressBarIfBusy(translator);
-        ImGui.Separator();
-
         List<ChatFeedEntry> snapshot;
         lock (entriesLock)
             snapshot = [.. entries];
 
-        var hasFilter = !string.IsNullOrWhiteSpace(filterText);
+        var visible = FilterEntries(snapshot);
+
+        DrawToolbar(visible);
+        DrawLocalAiNoticeIfNeeded();
+        LogWindow.DrawProgressBarIfBusy(translator);
+        ImGui.Separator();
+
         var lineH = ImGui.GetTextLineHeightWithSpacing();
         var frameH = ImGui.GetFrameHeightWithSpacing();
         var composeHeight = 0f;
@@ -119,24 +122,14 @@ public sealed class LiveChatWindow : Window
                 {
                     ImGui.TextDisabled("Listening for player chat...");
                 }
+                else if (visible.Count == 0)
+                {
+                    ImGui.TextDisabled("No messages match your filter.");
+                }
                 else
                 {
-                    for (var i = 0; i < snapshot.Count; i++)
-                    {
-                        var entry = snapshot[i];
-                        if (hasFilter
-                            && !entry.OriginalText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
-                            && !entry.TranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
-                            && !entry.GlossaryTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
-                            && !entry.PlainTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
-                            && !entry.SenderName.Contains(filterText, StringComparison.OrdinalIgnoreCase)
-                            && !entry.ChannelTag.Contains(filterText, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-
-                        DrawRow(entry);
-                    }
+                    for (var i = 0; i < visible.Count; i++)
+                        DrawRow(visible[i]);
                 }
 
                 if (scrollToBottom)
@@ -154,7 +147,29 @@ public sealed class LiveChatWindow : Window
         }
     }
 
-    private void DrawToolbar()
+    private List<ChatFeedEntry> FilterEntries(List<ChatFeedEntry> snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(filterText))
+            return snapshot;
+
+        var result = new List<ChatFeedEntry>(snapshot.Count);
+        foreach (var entry in snapshot)
+        {
+            if (entry.OriginalText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                || entry.TranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                || entry.GlossaryTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                || entry.PlainTranslatedText.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                || entry.SenderName.Contains(filterText, StringComparison.OrdinalIgnoreCase)
+                || entry.ChannelTag.Contains(filterText, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add(entry);
+            }
+        }
+
+        return result;
+    }
+
+    private void DrawToolbar(List<ChatFeedEntry> visible)
     {
         var autoOn = config.Enabled;
         if (ImGui.Checkbox("Auto", ref autoOn))
@@ -212,6 +227,22 @@ public sealed class LiveChatWindow : Window
         ImGui.SameLine(0, 6);
         if (ImGui.SmallButton("Clear"))
             Clear();
+
+        if (config.DeveloperMode)
+        {
+            ImGui.SameLine(0, 4);
+            var justCopied = DateTime.UtcNow < copiedUntilUtc;
+            using (ImRaii.Disabled(visible.Count == 0))
+            {
+                if (ImGui.SmallButton(justCopied ? "Copied##ChatCopyAll" : "Copy all##ChatCopyAll"))
+                {
+                    ImGui.SetClipboardText(FormatEntriesForCopy(visible));
+                    copiedUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
+                }
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Copy visible chat, raw and translated");
+        }
 
         ImGui.SameLine(0, 4);
         if (ImGui.SmallButton("Settings"))
@@ -466,6 +497,8 @@ public sealed class LiveChatWindow : Window
                 ImGui.SetClipboardText(entry.OriginalText);
             if (hasTranslation && ImGui.MenuItem("Copy translation"))
                 ImGui.SetClipboardText(displayTranslation);
+            if (config.DeveloperMode && ImGui.MenuItem("Copy entry"))
+                ImGui.SetClipboardText(FormatSingleEntry(entry));
             ImGui.Separator();
             if (ImGui.MenuItem("Add term to Glossary..."))
                 openGlossaryQuickAdd(entry.OriginalText, () => translateEntry(entry, config.LiveChatEchoManual));
@@ -497,5 +530,50 @@ public sealed class LiveChatWindow : Window
             ImGui.PopTextWrapPos();
             ImGui.Unindent(28f);
         }
+    }
+
+    private string FormatEntriesForCopy(IReadOnlyList<ChatFeedEntry> list)
+    {
+        var sb = new StringBuilder();
+        var glossaryOn = config.IncludeFfxivGlossary;
+        sb.AppendLine($"Babel Live Chat ({list.Count} {(list.Count == 1 ? "message" : "messages")}, Glossary: {(glossaryOn ? "On" : "Off")}, Target: {config.TargetLanguage})");
+        sb.AppendLine("---");
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (i > 0)
+                sb.AppendLine();
+            AppendEntry(sb, list[i], glossaryOn);
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string FormatSingleEntry(ChatFeedEntry entry)
+    {
+        var sb = new StringBuilder();
+        AppendEntry(sb, entry, config.IncludeFfxivGlossary);
+        return sb.ToString().TrimEnd();
+    }
+
+    private static void AppendEntry(StringBuilder sb, ChatFeedEntry entry, bool glossaryEnabled)
+    {
+        sb.Append($"[{entry.Timestamp:HH:mm:ss}]");
+        if (!string.IsNullOrWhiteSpace(entry.ChannelTag))
+            sb.Append($" [{entry.ChannelTag}]");
+        if (entry.IsMacroBatch)
+            sb.Append($" [Macro ({entry.MacroLineCount} lines)]");
+        if (entry.IsShowingGlossaryTranslation(glossaryEnabled))
+            sb.Append(" [G]");
+        sb.AppendLine($" {entry.FormatSender(includeWorld: true)}");
+        sb.AppendLine($"Raw: {entry.OriginalText}");
+
+        var displayTranslation = entry.GetDisplayTranslation(glossaryEnabled);
+        if (!string.IsNullOrEmpty(entry.Error))
+            sb.AppendLine($"Error: {entry.Error}");
+        else if (!string.IsNullOrWhiteSpace(displayTranslation))
+            sb.AppendLine($"Translated: {displayTranslation}");
+        else
+            sb.AppendLine("Translated: (not translated)");
     }
 }
