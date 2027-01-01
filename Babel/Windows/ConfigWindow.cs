@@ -1898,13 +1898,7 @@ public sealed class ConfigWindow : Window
             }
         }
 
-        if (!localServer.IsDownloading && !string.IsNullOrEmpty(localServer.DownloadLabel) && localServer.DownloadLabel.Contains("failed", StringComparison.OrdinalIgnoreCase))
-        {
-            ImGui.Spacing();
-            ImGui.PushTextWrapPos(0f);
-            ImGui.TextColored(Red, localServer.DownloadLabel);
-            ImGui.PopTextWrapPos();
-        }
+        DrawDownloadErrorBlock(localServer, currentPreset);
 
         var downloadedModels = localServer.GetDownloadedModels();
         var hasOldStockHyMt = downloadedModels.Any(m =>
@@ -2538,6 +2532,25 @@ public sealed class ConfigWindow : Window
                 ImGui.EndTable();
             }
         }
+    }
+
+    internal static void DrawDownloadErrorBlock(LocalServerManager localServer, LocalModelPreset preset)
+    {
+        if (localServer.IsDownloading
+            || string.IsNullOrEmpty(localServer.DownloadLabel)
+            || !localServer.DownloadLabel.Contains("failed", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        ImGui.Spacing();
+        ImGui.PushTextWrapPos(0f);
+        ImGui.TextColored(Red, localServer.DownloadLabel);
+        ImGui.TextDisabled("If a gaming VPN (ExitLag, Mudfish) or firewall is blocking the game, download in your browser and drop the files in the folder.");
+        ImGui.PopTextWrapPos();
+        if (ImGui.SmallButton(!localServer.HasRuntime ? "Download engine in browser" : "Download model in browser"))
+            localServer.OpenManualDownloadUrl(preset);
+        ImGui.SameLine(0, 6);
+        if (ImGui.SmallButton("Open Babel folder"))
+            localServer.OpenDataFolder();
     }
 
     internal static AutoCard BeginAutoCard(string id) => new(id);

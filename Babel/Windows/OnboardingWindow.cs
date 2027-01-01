@@ -425,6 +425,8 @@ public sealed class OnboardingWindow : Window
                         ImGui.SameLine(0, 10);
                         ImGui.TextDisabled($"Downloads ~{activePreset.DownloadSizeLabel} once.");
                     }
+
+                    ConfigWindow.DrawDownloadErrorBlock(localServer, activePreset);
                 }
             }
         }
