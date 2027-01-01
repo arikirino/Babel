@@ -87,15 +87,15 @@ public sealed class LogWindow : Window
                 ImGui.SetTooltip("Replace original with translation");
 
             ImGui.SameLine(0, 8);
-            if (ImGui.SmallButton("Clear"))
+            if (ImGui.Button("Clear"))
                 Clear();
 
             ImGui.SameLine(0, 4);
-            if (ImGui.SmallButton("Live Chat"))
+            if (ImGui.Button("Live Chat"))
                 openLiveChat();
 
             ImGui.SameLine(0, 4);
-            if (ImGui.SmallButton("Settings"))
+            if (ImGui.Button("Settings"))
                 openConfig();
 
             if (config.BackendMode == BackendMode.ManagedLocal
@@ -103,7 +103,7 @@ public sealed class LogWindow : Window
             {
                 ImGui.SameLine(0, 4);
                 using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
-                if (ImGui.SmallButton("Stop AI"))
+                if (ImGui.Button("Stop AI"))
                     localServer.Stop();
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("Frees GPU memory");

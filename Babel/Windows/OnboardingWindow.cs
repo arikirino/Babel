@@ -11,7 +11,6 @@ namespace Babel.Windows;
 public sealed class OnboardingWindow : Window
 {
     private const int TotalSteps = 5;
-    private const ImGuiWindowFlags CardFlags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
     private static readonly string[] StepLabels =
     [
@@ -181,7 +180,7 @@ public sealed class OnboardingWindow : Window
     private void DrawWelcomeStep()
     {
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, AccentBg))
-        using (var hero = ImRaii.Child("##WelcomeHero", new Vector2(-1, Scale(88f)), true, CardFlags))
+        using (var hero = ConfigWindow.BeginAutoCard("##WelcomeHero"))
         {
             if (hero.Success)
             {
@@ -223,7 +222,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangReadCard", new Vector2(-1, Scale(94f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##LangReadCard"))
         {
             if (card.Success)
             {
@@ -248,7 +247,7 @@ public sealed class OnboardingWindow : Window
 
         var isEnglishReader = TranslationOptions.NormalizeTargetCode(config.TargetLanguage) == "en";
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangFromCard", new Vector2(-1, Scale(isEnglishReader ? 178f : 204f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##LangFromCard"))
         {
             if (card.Success)
             {
@@ -316,7 +315,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##LangReplyCard", new Vector2(-1, Scale(94f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##LangReplyCard"))
         {
             if (card.Success)
             {
@@ -343,7 +342,7 @@ public sealed class OnboardingWindow : Window
         // Option 1: Local AI Model
         var isLocal = config.BackendMode == BackendMode.ManagedLocal;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isLocal ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeLocal", new Vector2(-1, Scale(isLocal ? 344f : 70f)), true))
+        using (var card = ConfigWindow.BeginAutoCard("##ModeLocal"))
         {
             if (card.Success)
             {
@@ -435,7 +434,7 @@ public sealed class OnboardingWindow : Window
         // Option 2: Cloud API Key
         var isApi = config.BackendMode == BackendMode.ApiKey;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isApi ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeApi", new Vector2(-1, Scale(isApi ? 148f : 70f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##ModeApi"))
         {
             if (card.Success)
             {
@@ -493,7 +492,7 @@ public sealed class OnboardingWindow : Window
         // Option 3: Ollama / LM Studio
         var isExt = config.BackendMode == BackendMode.ExternalLocal;
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, isExt ? SelectedCardBg : CardBg))
-        using (var card = ImRaii.Child("##ModeExt", new Vector2(-1, Scale(isExt ? 130f : 70f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##ModeExt"))
         {
             if (card.Success)
             {
@@ -510,14 +509,14 @@ public sealed class OnboardingWindow : Window
                 }
                 else
                 {
-                    if (ImGui.SmallButton("Use Ollama defaults"))
+                    if (ImGui.Button("Use Ollama defaults"))
                     {
                         config.ExternalBaseUrl = "http://127.0.0.1:11434/v1";
                         config.ExternalModel = "qwen2.5:1.5b";
                         config.Save();
                     }
                     ImGui.SameLine(0, 6);
-                    if (ImGui.SmallButton("Use LM Studio defaults"))
+                    if (ImGui.Button("Use LM Studio defaults"))
                     {
                         config.ExternalBaseUrl = "http://127.0.0.1:1234/v1";
                         config.ExternalModel = "local-model";
@@ -543,7 +542,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutEchoCard", new Vector2(-1, Scale(118f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##OutEchoCard"))
         {
             if (card.Success)
             {
@@ -578,7 +577,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutLiveCard", new Vector2(-1, Scale(90f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##OutLiveCard"))
         {
             if (card.Success)
             {
@@ -595,7 +594,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg))
-        using (var card = ImRaii.Child("##OutChannelsCard", new Vector2(-1, Scale(180f)), true, CardFlags))
+        using (var card = ConfigWindow.BeginAutoCard("##OutChannelsCard"))
         {
             if (card.Success)
             {
@@ -603,10 +602,10 @@ public sealed class OnboardingWindow : Window
                 ImGui.TextDisabled("System messages and battle logs are always skipped.");
                 ImGui.Spacing();
 
-                if (ImGui.SmallButton("Party & Duties"))
+                if (ImGui.Button("Party & Duties"))
                     ConfigWindow.ApplyPartyChannelsPreset(config);
                 ImGui.SameLine(0, 6);
-                if (ImGui.SmallButton("Social & FC"))
+                if (ImGui.Button("Social & FC"))
                     ConfigWindow.ApplySocialChannelsPreset(config);
 
                 ImGui.Spacing();
@@ -639,7 +638,7 @@ public sealed class OnboardingWindow : Window
         if (config.BackendMode == BackendMode.ManagedLocal && localServer.IsDownloading)
         {
             using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, SelectedCardBg);
-            using var dlBox = ImRaii.Child("##OnbDlBox", new Vector2(-1, Scale(62f)), true, CardFlags);
+            using var dlBox = ConfigWindow.BeginAutoCard("##OnbDlBox");
             if (dlBox.Success)
             {
                 ImGui.TextColored(Amber, "Finishing download in the background. You can test right here once it's ready!");
@@ -653,7 +652,7 @@ public sealed class OnboardingWindow : Window
         else if (config.BackendMode == BackendMode.ManagedLocal && localServer.State == LocalServerState.Starting)
         {
             using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, SelectedCardBg);
-            using var startBox = ImRaii.Child("##OnbStartBox", new Vector2(-1, Scale(42f)), true, CardFlags);
+            using var startBox = ConfigWindow.BeginAutoCard("##OnbStartBox");
             if (startBox.Success)
             {
                 ImGui.AlignTextToFramePadding();
@@ -664,7 +663,7 @@ public sealed class OnboardingWindow : Window
         else if (config.BackendMode == BackendMode.ManagedLocal && (!localServer.HasRuntime || !localServer.HasActiveModel()))
         {
             using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.24f, 0.18f, 0.08f, 0.85f));
-            using var warn = ImRaii.Child("##NotReadyWarn", new Vector2(-1, Scale(48f)), true, CardFlags);
+            using var warn = ConfigWindow.BeginAutoCard("##NotReadyWarn");
             if (warn.Success)
             {
                 ImGui.AlignTextToFramePadding();
@@ -754,7 +753,7 @@ public sealed class OnboardingWindow : Window
         ImGui.Spacing();
 
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, AccentBg))
-        using (var tips = ImRaii.Child("##OnbShortcuts", new Vector2(-1, Scale(132f)), true, CardFlags))
+        using (var tips = ConfigWindow.BeginAutoCard("##OnbShortcuts"))
         {
             if (tips.Success)
             {
@@ -858,7 +857,7 @@ public sealed class OnboardingWindow : Window
     private void DrawFeatureCard(string title, string body)
     {
         using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, CardBg);
-        using var card = ImRaii.Child($"##Feat_{title}", new Vector2(-1, Scale(78f)), true, CardFlags);
+        using var card = ConfigWindow.BeginAutoCard($"##Feat_{title}");
         if (!card.Success)
             return;
 

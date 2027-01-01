@@ -15,6 +15,6 @@
     "local-ai",
     "utility"
   ],
-  "Changelog": "v0.13.0\n- Added a Developer tools toggle in Settings > Output that unlocks a Copy all button in Live Chat and Party Finder (copies duty info, tags, party slots, raw text, and translations).",
+  "Changelog": "v0.13.1\n- Minor UI fixes.",
   "IconUrl": "https://raw.githubusercontent.com/arikirino/Babel/main/assets/icon.png"
 }

@@ -164,7 +164,7 @@ public sealed class PartyFinderWindow : Window
 
         using (ImRaii.Disabled(visible.Count == 0))
         {
-            if (ImGui.SmallButton("Translate all"))
+            if (ImGui.Button("Translate all"))
                 pfMonitor.TranslateAll(visible);
         }
         if (ImGui.IsItemHovered())
@@ -176,7 +176,7 @@ public sealed class PartyFinderWindow : Window
             var justCopied = DateTime.UtcNow < copiedUntilUtc;
             using (ImRaii.Disabled(visible.Count == 0))
             {
-                if (ImGui.SmallButton(justCopied ? "Copied##PfCopyAll" : "Copy all##PfCopyAll"))
+                if (ImGui.Button(justCopied ? "Copied##PfCopyAll" : "Copy all##PfCopyAll"))
                 {
                     ImGui.SetClipboardText(FormatEntriesForCopy(visible));
                     copiedUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
@@ -191,11 +191,11 @@ public sealed class PartyFinderWindow : Window
         ImGui.InputTextWithHint("##PfFilter", "Filter...", ref filterText, 128);
 
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("Clear"))
+        if (ImGui.Button("Clear"))
             pfMonitor.Clear();
 
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("Settings"))
+        if (ImGui.Button("Settings"))
             openConfig();
 
         if (config.BackendMode == BackendMode.ManagedLocal
@@ -203,7 +203,7 @@ public sealed class PartyFinderWindow : Window
         {
             ImGui.SameLine(0, 4);
             using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
-            if (ImGui.SmallButton("Stop AI"))
+            if (ImGui.Button("Stop AI"))
                 localServer.Stop();
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Frees GPU memory");

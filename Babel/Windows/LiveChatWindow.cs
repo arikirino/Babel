@@ -225,7 +225,7 @@ public sealed class LiveChatWindow : Window
         ImGui.InputTextWithHint("##ChatFilter", "Filter...", ref filterText, 128);
 
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("Clear"))
+        if (ImGui.Button("Clear"))
             Clear();
 
         if (config.DeveloperMode)
@@ -234,7 +234,7 @@ public sealed class LiveChatWindow : Window
             var justCopied = DateTime.UtcNow < copiedUntilUtc;
             using (ImRaii.Disabled(visible.Count == 0))
             {
-                if (ImGui.SmallButton(justCopied ? "Copied##ChatCopyAll" : "Copy all##ChatCopyAll"))
+                if (ImGui.Button(justCopied ? "Copied##ChatCopyAll" : "Copy all##ChatCopyAll"))
                 {
                     ImGui.SetClipboardText(FormatEntriesForCopy(visible));
                     copiedUntilUtc = DateTime.UtcNow.AddSeconds(1.5);
@@ -245,7 +245,7 @@ public sealed class LiveChatWindow : Window
         }
 
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("Settings"))
+        if (ImGui.Button("Settings"))
             openConfig();
 
         if (config.BackendMode == BackendMode.ManagedLocal
@@ -253,7 +253,7 @@ public sealed class LiveChatWindow : Window
         {
             ImGui.SameLine(0, 4);
             using var stopColor = ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.20f, 0.85f));
-            if (ImGui.SmallButton("Stop AI"))
+            if (ImGui.Button("Stop AI"))
                 localServer.Stop();
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Frees GPU memory");
@@ -273,21 +273,23 @@ public sealed class LiveChatWindow : Window
 
         if (!localServer.HasRuntime || !localServer.HasActiveModel())
         {
+            ImGui.AlignTextToFramePadding();
             ImGui.TextColored(new Vector4(0.95f, 0.78f, 0.40f, 1f), "Local AI isn't downloaded yet.");
             ImGui.SameLine(0, 8);
-            if (ImGui.SmallButton("Set up now"))
+            if (ImGui.Button("Set up now"))
                 _ = localServer.SetupAndStartAsync(ModelPresets.GetLocalPreset(config.SelectedLocalPresetId));
             ImGui.SameLine(0, 6);
-            if (ImGui.SmallButton("Model settings"))
+            if (ImGui.Button("Model settings"))
                 openConfig();
             return;
         }
 
         if (localServer.State == LocalServerState.Stopped && !config.AutoStartLocalServer)
         {
+            ImGui.AlignTextToFramePadding();
             ImGui.TextDisabled("Local AI is stopped.");
             ImGui.SameLine(0, 8);
-            if (ImGui.SmallButton("Start AI"))
+            if (ImGui.Button("Start AI"))
                 _ = localServer.StartAsync();
         }
     }
@@ -349,7 +351,7 @@ public sealed class LiveChatWindow : Window
             ImGui.TextColored(new Vector4(0.65f, 0.90f, 0.74f, 1f), composeOutput);
             ImGui.PopTextWrapPos();
 
-            if (ImGui.SmallButton("Copy##lc"))
+            if (ImGui.Button("Copy##lc"))
             {
                 ImGui.SetClipboardText(composeOutput);
                 composeStatus = "Copied.";
@@ -366,7 +368,7 @@ public sealed class LiveChatWindow : Window
             }
 
             ImGui.SameLine(0, 6);
-            if (ImGui.SmallButton("Send##lc"))
+            if (ImGui.Button("Send##lc"))
             {
                 var lineCopy = composeOutput;
                 var cmdCopy = config.ComposeChannelCommand;
@@ -379,7 +381,7 @@ public sealed class LiveChatWindow : Window
             }
 
             ImGui.SameLine(0, 6);
-            if (ImGui.SmallButton("Clear##lc"))
+            if (ImGui.Button("Clear##lc"))
             {
                 composeInput = string.Empty;
                 composeOutput = string.Empty;

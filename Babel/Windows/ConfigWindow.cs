@@ -274,7 +274,7 @@ public sealed class ConfigWindow : Window
                 ImGui.SameLine(0, 8);
                 using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
                 {
-                    if (ImGui.SmallButton("Stop"))
+                    if (ImGui.Button("Stop"))
                         localServer.Stop();
                 }
                 Tooltip("Frees GPU memory");
@@ -285,7 +285,7 @@ public sealed class ConfigWindow : Window
                 using (ImRaii.PushColor(ImGuiCol.Button, PrimaryBtn))
                 using (ImRaii.PushColor(ImGuiCol.ButtonHovered, PrimaryBtnHover))
                 {
-                    if (ImGui.SmallButton("Start"))
+                    if (ImGui.Button("Start"))
                         _ = localServer.StartAsync();
                 }
                 Tooltip("Start local AI");
@@ -296,7 +296,7 @@ public sealed class ConfigWindow : Window
                 using (ImRaii.PushColor(ImGuiCol.Button, PrimaryBtn))
                 using (ImRaii.PushColor(ImGuiCol.ButtonHovered, PrimaryBtnHover))
                 {
-                    if (ImGui.SmallButton("Set up"))
+                    if (ImGui.Button("Set up"))
                         openOnboarding();
                 }
                 Tooltip("Open setup guide");
@@ -355,7 +355,7 @@ public sealed class ConfigWindow : Window
         {
             var preset = ModelPresets.GetLocalPreset(config.SelectedLocalPresetId);
             using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.14f, 0.11f, 0.22f, 0.85f)))
-            using (var banner = ImRaii.Child("##SetupBanner", new Vector2(-1, Scale(localServer.IsDownloading ? 78f : 62f)), true))
+            using (var banner = BeginAutoCard("##SetupBanner"))
             {
                 if (banner.Success)
                 {
@@ -415,7 +415,7 @@ public sealed class ConfigWindow : Window
                     ImGui.SameLine(0, 4);
                     var active = string.Equals(config.ComposeTargetLanguage, pillVal, StringComparison.OrdinalIgnoreCase);
                     using var col = active ? ImRaii.PushColor(ImGuiCol.Button, PrimaryBtn) : null;
-                    if (ImGui.SmallButton($"{pillLabel}##qt_{pillLabel}"))
+                    if (ImGui.Button($"{pillLabel}##qt_{pillLabel}"))
                     {
                         config.ComposeTargetLanguage = pillVal;
                         config.Save();
@@ -582,7 +582,7 @@ public sealed class ConfigWindow : Window
                 var (lbl, phrase) = QuickPhrases[i];
                 if (i > 0 && i != 3)
                     ImGui.SameLine(0, 6);
-                if (ImGui.SmallButton($"{lbl}##qp_{i}"))
+                if (ImGui.Button($"{lbl}##qp_{i}"))
                 {
                     composeInput = phrase;
                     StartComposeTranslate(phrase, config.ComposeTargetLanguage);
@@ -601,7 +601,7 @@ public sealed class ConfigWindow : Window
             }
             else
             {
-                if (ImGui.SmallButton("Clear history"))
+                if (ImGui.Button("Clear history"))
                     translator.ClearOutgoingHistory();
 
                 ImGui.Spacing();
@@ -719,7 +719,7 @@ public sealed class ConfigWindow : Window
             ImGui.TextDisabled($"{activeLists} active ({activeTerms} words)");
 
             ImGui.SameLine(0, 10);
-            if (ImGui.SmallButton("Manage words..."))
+            if (ImGui.Button("Manage words..."))
                 activePage = NavPage.Glossaries;
 
             ImGui.Unindent(8f);
@@ -737,7 +737,7 @@ public sealed class ConfigWindow : Window
                 config.Save();
             }
             ImGui.SameLine(0, 10);
-            if (ImGui.SmallButton("Clear cache"))
+            if (ImGui.Button("Clear cache"))
                 translator.ClearCache();
 
             ImGui.Spacing();
@@ -768,7 +768,7 @@ public sealed class ConfigWindow : Window
         Tooltip("Applies FFXIV and custom terms");
 
         ImGui.SameLine(0, 14);
-        if (ImGui.SmallButton("Reload"))
+        if (ImGui.Button("Reload"))
         {
             glossary.Reload();
             translator.ClearCache();
@@ -776,12 +776,12 @@ public sealed class ConfigWindow : Window
             glossaryMessageIsError = false;
         }
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("Open folder"))
+        if (ImGui.Button("Open folder"))
             glossary.OpenUserFolder();
         Tooltip("Open custom glossaries folder");
 
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton(showNewListForm ? "Cancel new list" : "+ New list"))
+        if (ImGui.Button(showNewListForm ? "Cancel new list" : "+ New list"))
         {
             showNewListForm = !showNewListForm;
             newListName = string.Empty;
@@ -792,7 +792,7 @@ public sealed class ConfigWindow : Window
         {
             ImGui.Spacing();
             using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.11f, 0.10f, 0.16f, 0.85f)))
-            using (var box = ImRaii.Child("##NewGlossaryBox", new Vector2(-1, 44f), true))
+            using (var box = BeginAutoCard("##NewGlossaryBox"))
             {
                 if (box.Success)
                 {
@@ -959,17 +959,17 @@ public sealed class ConfigWindow : Window
         if (!string.IsNullOrEmpty(quickAddSourceText))
         {
             using var qBg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.14f, 0.11f, 0.22f, 0.85f));
-            var bannerH = Scale(quickAddTokens.Length > 0 ? 64f : 38f);
-            using (var qBox = ImRaii.Child("##QuickAddBanner", new Vector2(-1, bannerH), true))
+            using (var qBox = BeginAutoCard("##QuickAddBanner"))
             {
                 if (qBox.Success)
                 {
+                    ImGui.AlignTextToFramePadding();
                     ImGui.TextColored(Blue, "From message:");
                     ImGui.SameLine(0, 6);
                     var preview = quickAddSourceText.Length > 72 ? quickAddSourceText[..72] + "..." : quickAddSourceText;
                     ImGui.TextUnformatted(preview);
-                    ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() + 8f, ImGui.GetWindowContentRegionMax().X - Scale(58f)));
-                    if (ImGui.SmallButton("Dismiss"))
+                    ImGui.SameLine(0, 8);
+                    if (ImGui.Button("Dismiss"))
                     {
                         quickAddSourceText = string.Empty;
                         quickAddOnSaved = null;
@@ -992,10 +992,9 @@ public sealed class ConfigWindow : Window
         }
 
         var isEditing = editingEntryIndex.HasValue;
-        var cardHeight = Scale(isEditing ? 120f : 116f);
 
         using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.09f, 0.08f, 0.13f, 0.82f));
-        using var box = ImRaii.Child("##AddWordCard", new Vector2(-1, cardHeight), true);
+        using var box = BeginAutoCard("##AddWordCard");
         if (!box.Success)
             return;
 
@@ -1135,7 +1134,7 @@ public sealed class ConfigWindow : Window
         ImGui.SameLine(0, 10);
         if (selected.IsBuiltIn)
         {
-            if (ImGui.SmallButton("Customize list"))
+            if (ImGui.Button("Customize list"))
             {
                 var ok = glossary.DuplicateBuiltInToUser(selected.Id, out var msg);
                 glossaryMessage = msg;
@@ -1150,7 +1149,7 @@ public sealed class ConfigWindow : Window
         }
         else if (selected.OverridesBuiltIn)
         {
-            if (ImGui.SmallButton("Reset to default"))
+            if (ImGui.Button("Reset to default"))
             {
                 var ok = glossary.ResetBuiltInOverride(selected.Id, out var msg);
                 glossaryMessage = msg;
@@ -1169,7 +1168,7 @@ public sealed class ConfigWindow : Window
             {
                 using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
                 {
-                    if (ImGui.SmallButton("Confirm delete"))
+                    if (ImGui.Button("Confirm delete"))
                     {
                         var ok = glossary.DeleteCustomGlossary(selected.Id, out var msg);
                         glossaryMessage = msg;
@@ -1184,14 +1183,14 @@ public sealed class ConfigWindow : Window
                     }
                 }
                 ImGui.SameLine(0, 4);
-                if (ImGui.SmallButton("Cancel"))
+                if (ImGui.Button("Cancel"))
                     confirmDeleteListId = string.Empty;
             }
             else
             {
                 using (ImRaii.PushColor(ImGuiCol.Button, DangerBtn))
                 {
-                    if (ImGui.SmallButton("Delete list"))
+                    if (ImGui.Button("Delete list"))
                         confirmDeleteListId = selected.Id;
                 }
             }
@@ -1323,32 +1322,32 @@ public sealed class ConfigWindow : Window
             return;
 
         // Quick preset buttons
-        if (ImGui.SmallButton("All"))
+        if (ImGui.Button("All"))
         {
             config.EnabledSourceLanguages = [.. TranslationOptions.SourceLanguages.Select(l => l.Id)];
             config.Save();
         }
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("Foreign"))
+        if (ImGui.Button("Foreign"))
         {
             config.EnabledSourceLanguages = [.. TranslationOptions.DefaultForeignLanguages];
             config.Save();
         }
         Tooltip("All languages except English.");
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("CJK"))
+        if (ImGui.Button("CJK"))
         {
             config.EnabledSourceLanguages = [.. TranslationOptions.CjkLanguages];
             config.Save();
         }
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("EU"))
+        if (ImGui.Button("EU"))
         {
             config.EnabledSourceLanguages = [.. TranslationOptions.EuropeanLanguages];
             config.Save();
         }
         ImGui.SameLine(0, 4);
-        if (ImGui.SmallButton("None"))
+        if (ImGui.Button("None"))
         {
             config.EnabledSourceLanguages.Clear();
             config.Save();
@@ -1437,22 +1436,22 @@ public sealed class ConfigWindow : Window
         ImGui.AlignTextToFramePadding();
         ImGui.TextDisabled("Quick presets:");
         ImGui.SameLine(0, 8);
-        if (ImGui.SmallButton("Party & Duties"))
+        if (ImGui.Button("Party & Duties"))
             ApplyPartyChannelsPreset(config);
         Tooltip("Say, Party, Cross-World Party, and Alliance.");
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("Social & FC"))
+        if (ImGui.Button("Social & FC"))
             ApplySocialChannelsPreset(config);
         Tooltip("Say, Tells, Party, Cross-World Party, Free Company, and CWLS 1.");
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("All"))
+        if (ImGui.Button("All"))
         {
             foreach (var c in ModelPresets.PlayerChannels)
                 config.EnabledChannels.Add(c.Type);
             config.Save();
         }
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("None"))
+        if (ImGui.Button("None"))
         {
             config.EnabledChannels.Clear();
             config.Save();
@@ -1478,14 +1477,14 @@ public sealed class ConfigWindow : Window
             return;
 
         ImGui.Indent(8f);
-        if (ImGui.SmallButton($"All##{groupName}"))
+        if (ImGui.Button($"All##{groupName}"))
         {
             foreach (var item in items)
                 config.EnabledChannels.Add(item.Type);
             config.Save();
         }
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton($"None##{groupName}"))
+        if (ImGui.Button($"None##{groupName}"))
         {
             foreach (var item in items)
                 config.EnabledChannels.Remove(item.Type);
@@ -1564,7 +1563,7 @@ public sealed class ConfigWindow : Window
                 if (ImGui.Checkbox("Append original", ref showOrig)) { config.EchoShowOriginal = showOrig; config.Save(); }
 
                 using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.06f, 0.06f, 0.08f, 0.90f)))
-                using (var box = ImRaii.Child("##EchoPreview", new Vector2(-1, Scale(44f)), true))
+                using (var box = BeginAutoCard("##EchoPreview"))
                 {
                     if (box.Success)
                     {
@@ -1575,7 +1574,7 @@ public sealed class ConfigWindow : Window
                     }
                 }
 
-                if (ImGui.SmallButton("Send test line to chat"))
+                if (ImGui.Button("Send test line to chat"))
                     chatMonitor.PrintEcho(PreviewEntry);
             }
 
@@ -1587,10 +1586,10 @@ public sealed class ConfigWindow : Window
         {
             ImGui.Indent(8f);
 
-            if (ImGui.SmallButton("Open Live Chat"))
+            if (ImGui.Button("Open Live Chat"))
                 liveChatWindow.IsOpen = true;
             ImGui.SameLine(0, 6);
-            if (ImGui.SmallButton("Open Log"))
+            if (ImGui.Button("Open Log"))
                 logWindow.IsOpen = true;
             ImGui.Spacing();
 
@@ -1661,7 +1660,7 @@ public sealed class ConfigWindow : Window
 
             ImGui.Spacing();
             using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.08f, 0.08f, 0.10f, config.WindowBgAlpha)))
-            using (var box = ImRaii.Child("##WindowPreview", new Vector2(-1, Scale(72f)), true))
+            using (var box = BeginAutoCard("##WindowPreview"))
             {
                 if (box.Success)
                     LogWindow.DrawEntry(PreviewEntry, 9999, config, interactive: false);
@@ -1800,7 +1799,7 @@ public sealed class ConfigWindow : Window
 
         // Top Status & Quick Action Card
         using (var bg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.10f, 0.09f, 0.15f, 0.88f)))
-        using (var card = ImRaii.Child("##LocalStatusCard", new Vector2(-1, Scale(localServer.IsDownloading ? 96f : 86f)), true))
+        using (var card = BeginAutoCard("##LocalStatusCard"))
         {
             if (card.Success)
             {
@@ -1915,7 +1914,7 @@ public sealed class ConfigWindow : Window
         {
             ImGui.Spacing();
             using var warnBg = ImRaii.PushColor(ImGuiCol.ChildBg, new Vector4(0.22f, 0.16f, 0.08f, 0.85f));
-            using var warnBox = ImRaii.Child("##OldHyMtNotice", new Vector2(-1, Scale(usingOldStockHyMt ? 74f : 52f)), true);
+            using var warnBox = BeginAutoCard("##OldHyMtNotice");
             if (warnBox.Success)
             {
                 ImGui.PushTextWrapPos(0f);
@@ -1930,7 +1929,8 @@ public sealed class ConfigWindow : Window
                         "hymt-q8" => "hymt-babel-q8",
                         _ => "hymt-babel-q4",
                     };
-                    if (ImGui.SmallButton("Switch to FFXIV model"))
+                    ImGui.Spacing();
+                    if (ImGui.Button("Switch to FFXIV model"))
                     {
                         config.SelectedLocalPresetId = mappedId;
                         config.CustomGgufPath = string.Empty;
@@ -2048,7 +2048,7 @@ public sealed class ConfigWindow : Window
                 }
             }
 
-            if (ImGui.SmallButton("Open folder"))
+            if (ImGui.Button("Open folder"))
                 localServer.OpenModelsFolder();
 
             ImGui.Unindent(8f);
@@ -2162,14 +2162,14 @@ public sealed class ConfigWindow : Window
 
     private void DrawExternalLocalSection()
     {
-        if (ImGui.SmallButton("Ollama preset"))
+        if (ImGui.Button("Ollama preset"))
         {
             config.ExternalBaseUrl = "http://127.0.0.1:11434/v1";
             config.ExternalModel = "qwen2.5:1.5b";
             config.Save();
         }
         ImGui.SameLine(0, 6);
-        if (ImGui.SmallButton("LM Studio preset"))
+        if (ImGui.Button("LM Studio preset"))
         {
             config.ExternalBaseUrl = "http://127.0.0.1:1234/v1";
             config.ExternalModel = "local-model";
@@ -2510,6 +2510,37 @@ public sealed class ConfigWindow : Window
             Tooltip(tooltip);
         ImGui.TableNextColumn();
     }
+
+    internal readonly struct AutoCard : IDisposable
+    {
+        public bool Success { get; }
+
+        public AutoCard(string id)
+        {
+            Success = ImGui.BeginTable(
+                id,
+                1,
+                ImGuiTableFlags.BordersOuter | ImGuiTableFlags.PadOuterX | ImGuiTableFlags.NoSavedSettings);
+            if (Success)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ImGuiCol.ChildBg));
+                ImGui.TableNextColumn();
+                ImGui.Dummy(new Vector2(0, 2f));
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Success)
+            {
+                ImGui.Dummy(new Vector2(0, 2f));
+                ImGui.EndTable();
+            }
+        }
+    }
+
+    internal static AutoCard BeginAutoCard(string id) => new(id);
 
     internal static float Scale(float px) => px * MathF.Max(1f, ImGui.GetFontSize() / 17f);
 
