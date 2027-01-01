@@ -148,10 +148,13 @@ public sealed partial class LocalServerManager : IDisposable
         }
     }
 
+    private const string FallbackLlamaTag = "b13880";
+
     public void OpenManualDownloadUrl(LocalModelPreset preset)
     {
+        var suffix = HasVulkanDriver ? "bin-win-vulkan-x64.zip" : "bin-win-cpu-x64.zip";
         var url = !HasRuntime
-            ? "https://github.com/ggml-org/llama.cpp/releases/latest"
+            ? $"https://github.com/ggml-org/llama.cpp/releases/download/{FallbackLlamaTag}/llama-{FallbackLlamaTag}-{suffix}"
             : preset.DownloadUrl;
         try
         {
@@ -485,7 +488,8 @@ public sealed partial class LocalServerManager : IDisposable
 
     private async Task<(string? Url, string? Name)> FindLlamaReleaseAssetAsync(string preferredSuffix, string fallbackSuffix, CancellationToken ct)
     {
-        // Primary: resolve via github.com/releases/latest + expanded_assets (avoids api.github.com blocks & rate limits)
+        // Primary: resolve recent bXXXX build tags via github.com/releases + expanded_assets
+        // (skips source-only v1.x releases and avoids api.github.com blocks/rate limits)
         try
         {
             var viaWeb = await TryFindLlamaAssetViaReleasesPageAsync(preferredSuffix, fallbackSuffix, ct);
@@ -497,77 +501,97 @@ public sealed partial class LocalServerManager : IDisposable
             log.Warning($"GitHub releases page lookup failed ({ex.Message}); falling back to GitHub API...");
         }
 
-        // Fallback: GitHub REST API (covers the brief window when the newest release is still building Windows zips)
-        using var resp = await SendWithFallbackAsync(
-            (c, token) => c.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", token),
-            ct);
-        resp.EnsureSuccessStatusCode();
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-
-        string? fallbackUrl = null;
-        string? fallbackName = null;
-
-        foreach (var release in doc.RootElement.EnumerateArray())
+        // Secondary: GitHub REST API
+        try
         {
-            if (!release.TryGetProperty("assets", out var assets))
-                continue;
+            using var resp = await SendWithFallbackAsync(
+                (c, token) => c.GetAsync("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", token),
+                ct);
+            resp.EnsureSuccessStatusCode();
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
 
-            foreach (var asset in assets.EnumerateArray())
+            string? fallbackUrl = null;
+            string? fallbackName = null;
+
+            foreach (var release in doc.RootElement.EnumerateArray())
             {
-                var name = asset.GetProperty("name").GetString() ?? string.Empty;
-                if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
-                    return (asset.GetProperty("browser_download_url").GetString(), name);
+                if (!release.TryGetProperty("assets", out var assets))
+                    continue;
 
-                if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+                foreach (var asset in assets.EnumerateArray())
                 {
-                    fallbackUrl = asset.GetProperty("browser_download_url").GetString();
-                    fallbackName = name;
+                    var name = asset.GetProperty("name").GetString() ?? string.Empty;
+                    if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
+                        return (asset.GetProperty("browser_download_url").GetString(), name);
+
+                    if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackUrl = asset.GetProperty("browser_download_url").GetString();
+                        fallbackName = name;
+                    }
                 }
             }
+
+            if (!string.IsNullOrEmpty(fallbackUrl))
+                return (fallbackUrl, fallbackName);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.Warning($"GitHub API lookup failed ({ex.Message}); using pinned fallback build {FallbackLlamaTag}.");
         }
 
-        return (fallbackUrl, fallbackName);
+        // Last resort: pinned known-good release on github.com
+        var pinnedName = $"llama-{FallbackLlamaTag}-{preferredSuffix}";
+        return ($"https://github.com/ggml-org/llama.cpp/releases/download/{FallbackLlamaTag}/{pinnedName}", pinnedName);
     }
 
     private async Task<(string? Url, string? Name)> TryFindLlamaAssetViaReleasesPageAsync(string preferredSuffix, string fallbackSuffix, CancellationToken ct)
     {
-        using var latestResp = await SendWithFallbackAsync(
-            (c, token) => c.GetAsync("https://github.com/ggml-org/llama.cpp/releases/latest", HttpCompletionOption.ResponseHeadersRead, token),
+        using var listResp = await SendWithFallbackAsync(
+            (c, token) => c.GetAsync("https://github.com/ggml-org/llama.cpp/releases", token),
             ct);
-        latestResp.EnsureSuccessStatusCode();
+        listResp.EnsureSuccessStatusCode();
 
-        var finalPath = latestResp.RequestMessage?.RequestUri?.AbsolutePath ?? string.Empty;
-        const string tagMarker = "/releases/tag/";
-        var idx = finalPath.IndexOf(tagMarker, StringComparison.OrdinalIgnoreCase);
-        if (idx < 0)
-            return (null, null);
+        var listHtml = await listResp.Content.ReadAsStringAsync(ct);
+        var tags = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in ReleaseBuildTagRegex().Matches(listHtml))
+        {
+            var tag = m.Groups[1].Value;
+            if (seen.Add(tag))
+            {
+                tags.Add(tag);
+                if (tags.Count >= 5)
+                    break;
+            }
+        }
 
-        var tag = finalPath[(idx + tagMarker.Length)..].Trim('/');
-        if (string.IsNullOrEmpty(tag))
-            return (null, null);
-
-        using var assetsResp = await SendWithFallbackAsync(
-            (c, token) => c.GetAsync($"https://github.com/ggml-org/llama.cpp/releases/expanded_assets/{Uri.EscapeDataString(tag)}", token),
-            ct);
-        assetsResp.EnsureSuccessStatusCode();
-
-        var html = await assetsResp.Content.ReadAsStringAsync(ct);
         string? fallbackUrl = null;
         string? fallbackName = null;
 
-        foreach (Match match in ReleaseAssetHrefRegex().Matches(html))
+        foreach (var tag in tags)
         {
-            var href = match.Groups[1].Value;
-            var slash = href.LastIndexOf('/');
-            var name = slash >= 0 ? href[(slash + 1)..] : href;
-            if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
-                return ("https://github.com" + href, name);
+            using var assetsResp = await SendWithFallbackAsync(
+                (c, token) => c.GetAsync($"https://github.com/ggml-org/llama.cpp/releases/expanded_assets/{Uri.EscapeDataString(tag)}", token),
+                ct);
+            if (!assetsResp.IsSuccessStatusCode)
+                continue;
 
-            if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+            var html = await assetsResp.Content.ReadAsStringAsync(ct);
+            foreach (Match match in ReleaseAssetHrefRegex().Matches(html))
             {
-                fallbackUrl = "https://github.com" + href;
-                fallbackName = name;
+                var href = match.Groups[1].Value;
+                var slash = href.LastIndexOf('/');
+                var name = slash >= 0 ? href[(slash + 1)..] : href;
+                if (name.EndsWith(preferredSuffix, StringComparison.OrdinalIgnoreCase))
+                    return ("https://github.com" + href, name);
+
+                if (fallbackUrl == null && name.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    fallbackUrl = "https://github.com" + href;
+                    fallbackName = name;
+                }
             }
         }
 
@@ -1065,6 +1089,9 @@ public sealed partial class LocalServerManager : IDisposable
 
     [GeneratedRegex(@"\b(?:Vulkan|CUDA|ROCm|SYCL|Metal)\d*\s+[^=]*buffer size\s*=\s*([\d.]+)\s*(MiB|GiB|MB|GB)", RegexOptions.IgnoreCase)]
     private static partial Regex GpuBufferRegex();
+
+    [GeneratedRegex(@"/ggml-org/llama\.cpp/releases/tag/(b\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex ReleaseBuildTagRegex();
 
     [GeneratedRegex(@"href=""(/ggml-org/llama\.cpp/releases/download/[^""]+\.zip)""", RegexOptions.IgnoreCase)]
     private static partial Regex ReleaseAssetHrefRegex();
